@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   DollarSign,
@@ -9,8 +9,10 @@ import {
   TrendingDown,
   AlertTriangle,
   ArrowUpRight,
+  ArrowDownLeft,
   Sparkles,
   CheckCircle,
+  CheckCircle2,
   Truck,
   BookOpen,
   ArrowRight,
@@ -22,7 +24,13 @@ import {
   Package,
   Award,
   MapPin,
-  ExternalLink
+  ExternalLink,
+  Coins,
+  Receipt,
+  PieChart,
+  Calendar,
+  Wallet,
+  Percent
 } from 'lucide-react';
 import { HERO_IMAGE, PROMO_IMAGES, formatIDR } from '../../data/priceList';
 
@@ -37,7 +45,8 @@ export const DashboardModule = () => {
     convertAppointmentToPOS,
     userRole,
     currentUser,
-    salonProfile
+    salonProfile,
+    financialRecords
   } = useApp();
 
   const toLocalDateKey = (date) => {
@@ -239,7 +248,86 @@ export const DashboardModule = () => {
   }
 
 
-  const displayName = currentUser?.name?.split(' ')[0] || 'Yuni';
+  // ===== Tracking Laba Rugi Tiap Bulan (Monthly P&L Tracking) =====
+  const [selectedPnLMonth, setSelectedPnLMonth] = useState(() => {
+    return toLocalDateKey(new Date()).slice(0, 7); // e.g. '2026-11'
+  });
+
+  const monthNames = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+  ];
+
+  const monthlyPnLData = useMemo(() => {
+    const monthMap = {};
+
+    (financialRecords || []).forEach(record => {
+      if (!record.date) return;
+      const monthKey = record.date.slice(0, 7); // 'YYYY-MM'
+      if (!monthMap[monthKey]) {
+        const [yearStr, mStr] = monthKey.split('-');
+        const mIndex = parseInt(mStr, 10) - 1;
+        monthMap[monthKey] = {
+          monthKey,
+          label: `${monthNames[mIndex] || mStr} ${yearStr}`,
+          shortLabel: `${(monthNames[mIndex] || mStr).slice(0, 3)} '${yearStr.slice(-2)}`,
+          year: yearStr,
+          monthNumber: mIndex + 1,
+          income: 0,
+          expense: 0,
+          categories: {},
+          recordsCount: 0
+        };
+      }
+
+      const amt = Number(record.amount) || 0;
+      if (record.type === 'income') {
+        monthMap[monthKey].income += amt;
+      } else if (record.type === 'expense') {
+        monthMap[monthKey].expense += amt;
+        const cat = record.category || 'Lainnya';
+        monthMap[monthKey].categories[cat] = (monthMap[monthKey].categories[cat] || 0) + amt;
+      }
+      monthMap[monthKey].recordsCount += 1;
+    });
+
+    const sortedKeys = Object.keys(monthMap).sort();
+    return sortedKeys.map((key, idx) => {
+      const item = monthMap[key];
+      const netProfit = item.income - item.expense;
+      const margin = item.income > 0 ? (netProfit / item.income) * 100 : 0;
+      const expenseRatio = item.income > 0 ? (item.expense / item.income) * 100 : 0;
+      
+      let momGrowth = 0;
+      if (idx > 0) {
+        const prevMonth = monthMap[sortedKeys[idx - 1]];
+        if (prevMonth && prevMonth.income > 0) {
+          momGrowth = ((item.income - prevMonth.income) / prevMonth.income) * 100;
+        }
+      }
+
+      return {
+        ...item,
+        netProfit,
+        margin,
+        expenseRatio,
+        momGrowth
+      };
+    });
+  }, [financialRecords]);
+
+  // Bulan aktif yang dipilih
+  const activeMonthData = useMemo(() => {
+    if (!monthlyPnLData.length) return null;
+    return monthlyPnLData.find(m => m.monthKey === selectedPnLMonth) || monthlyPnLData[monthlyPnLData.length - 1];
+  }, [monthlyPnLData, selectedPnLMonth]);
+
+  // Max value untuk perbandingan bar bulanan
+  const maxMonthlyVal = useMemo(() => {
+    if (!monthlyPnLData.length) return 1000000;
+    return Math.max(...monthlyPnLData.map(m => Math.max(m.income, m.expense, Math.abs(m.netProfit))), 1000000);
+  }, [monthlyPnLData]);
+
   const todayLabel = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
 
   const kpis = [
@@ -317,11 +405,10 @@ export const DashboardModule = () => {
               <Sparkles className="w-3.5 h-3.5" /> {todayLabel} · {salonProfile.tagline}
             </span>
             <h2 className="font-display text-2xl md:text-3xl xl:text-4xl font-extrabold leading-tight">
-              Selamat datang, <span className="bg-gradient-to-r from-champagne-200 via-gold-300 to-blue-200 bg-clip-text text-transparent">{displayName}</span> ✨
+              Selamat Datang di <span className="bg-gradient-to-r from-champagne-200 via-gold-300 to-blue-200 bg-clip-text text-transparent">{salonProfile.name || 'PU Salon'}</span> ✨
             </h2>
             <p className="text-xs md:text-sm text-white/75 leading-relaxed max-w-lg">
-              Senang melihat Anda kembali. Semua kebutuhan operasional salon kini ada dalam satu tempat.
-              Mari pastikan semua aktivitas PU Salon berjalan lancar.
+              Semua kebutuhan operasional kasir, reservasi jadwal, stok gudang, dan pemantauan laba rugi bulanan dalam satu sistem terpadu.
             </p>
           </div>
 
@@ -423,6 +510,360 @@ export const DashboardModule = () => {
           ))}
         </div>
       </div>
+
+      {/* ===== TRACKING LABA RUGI TIAP BULAN ===== */}
+      <section className="surface p-6 space-y-6 border border-ivory-300/80 shadow-luxury">
+        {/* Header Section */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-ivory-200">
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-champagne-500 via-gold-500 to-amber-500 text-white flex items-center justify-center shadow-glow-pink/40 shrink-0">
+              <TrendingUp className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-display text-lg md:text-xl font-extrabold text-charcoal-900">
+                  Tracking Laba Rugi Tiap Bulan
+                </h3>
+                <span className="chip bg-champagne-50 text-champagne-800 border border-champagne-200 font-bold">
+                  <Coins className="w-3.5 h-3.5 text-champagne-600" /> Executive P&amp;L
+                </span>
+                {activeMonthData && (
+                  <span className="chip bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                    Periode: {activeMonthData.label}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-charcoal-500 mt-1">
+                Pantau real-time omzet pemasukan, realisasi beban operasional, dan laba bersih bulanan untuk keputusan bisnis salon.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Month Selector Dropdown / Pills */}
+            <div className="relative">
+              <select
+                value={selectedPnLMonth}
+                onChange={(e) => setSelectedPnLMonth(e.target.value)}
+                className="input-field text-xs font-bold py-2 px-3 pr-8 rounded-xl bg-ivory-50 border-ivory-200 cursor-pointer"
+              >
+                {monthlyPnLData.map(m => (
+                  <option key={m.monthKey} value={m.monthKey}>
+                    {m.label} {m.monthKey === currentMonthStr ? '(Bulan Ini)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {userRole === 'owner' && (
+              <button
+                onClick={() => setActiveTab('finance')}
+                className="btn-brand text-xs px-3.5 py-2 whitespace-nowrap shadow-sm hover:shadow transition"
+              >
+                <Receipt className="w-3.5 h-3.5" /> Pembukuan Detail
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 4 Primary Highlight Cards for Active Month */}
+        {activeMonthData && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {/* 1. Total Pemasukan */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50/60 to-white border border-emerald-200/80 shadow-soft">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                  Total Pemasukan (Omzet)
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <ArrowUpRight className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-display text-xl md:text-2xl font-extrabold text-charcoal-900 mt-2">
+                {formatIDR(activeMonthData.income)}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px]">
+                <span className="text-charcoal-500">{activeMonthData.recordsCount} transaksi / jurnal</span>
+                {activeMonthData.momGrowth !== 0 && (
+                  <span className={`chip text-[10px] py-0.5 px-2 ${activeMonthData.momGrowth >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                    {activeMonthData.momGrowth >= 0 ? '+' : ''}{activeMonthData.momGrowth.toFixed(1)}% MoM
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Total Pengeluaran */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-rose-50/60 to-white border border-rose-200/80 shadow-soft">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
+                  Total Beban Pengeluaran
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                  <ArrowDownLeft className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-display text-xl md:text-2xl font-extrabold text-charcoal-900 mt-2">
+                {formatIDR(activeMonthData.expense)}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px]">
+                <span className="text-charcoal-500">Rasio beban:</span>
+                <span className="font-bold text-rose-700">
+                  {activeMonthData.expenseRatio.toFixed(1)}% dari omzet
+                </span>
+              </div>
+            </div>
+
+            {/* 3. Laba Bersih */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-champagne-50/80 via-white to-gold-50/40 border border-champagne-300 shadow-soft">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-champagne-800">
+                  Laba Bersih (Net Profit)
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-champagne-100 text-champagne-700 flex items-center justify-center">
+                  <Coins className="w-4 h-4" />
+                </div>
+              </div>
+              <div className={`font-display text-xl md:text-2xl font-extrabold mt-2 ${activeMonthData.netProfit >= 0 ? 'text-charcoal-900' : 'text-rose-600'}`}>
+                {activeMonthData.netProfit >= 0 ? '+' : ''}{formatIDR(activeMonthData.netProfit)}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px]">
+                <span className="text-charcoal-500">Hasil Keuangan:</span>
+                <span className={`chip text-[10px] py-0.5 px-2 font-bold ${activeMonthData.netProfit >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                  {activeMonthData.netProfit >= 0 ? '✓ Untung Bersih' : '⚠ Defisit'}
+                </span>
+              </div>
+            </div>
+
+            {/* 4. Margin Laba Bersih */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-50/60 to-white border border-violet-200/80 shadow-soft">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-violet-800">
+                  Margin Laba (Profit Margin)
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center">
+                  <Percent className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-display text-xl md:text-2xl font-extrabold text-charcoal-900 mt-2">
+                {activeMonthData.margin.toFixed(1)}%
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px]">
+                <span className="text-charcoal-500">Evaluasi Efisiensi:</span>
+                <span className="font-bold text-violet-700">
+                  {activeMonthData.margin >= 50 ? 'Sangat Sehat' : activeMonthData.margin >= 25 ? 'Sehat' : 'Perlu Evaluasi'}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Multi-Month Visual Bar Chart Comparison */}
+        <div className="p-5 rounded-2xl bg-ivory-50/70 border border-ivory-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h4 className="font-display text-sm font-bold text-charcoal-900 flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-champagne-600" />
+                Grafik Perbandingan Finansial Antar Bulan
+              </h4>
+              <p className="text-[11px] text-charcoal-500 mt-0.5">
+                Klik pada kartu bulan untuk melihat rincian keuangan periode tersebut.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-charcoal-600">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Pemasukan
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" /> Pengeluaran
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-gold-500" /> Laba Bersih
+              </span>
+            </div>
+          </div>
+
+          {/* Bar Chart Container */}
+          <div className="h-56 flex items-end gap-3 sm:gap-6 pt-4 pb-2 px-2 border-b border-ivory-200 overflow-x-auto scroll-thin">
+            {monthlyPnLData.map(m => {
+              const isSelected = m.monthKey === selectedPnLMonth;
+              const incomeHeight = maxMonthlyVal > 0 ? Math.max(8, (m.income / maxMonthlyVal) * 100) : 8;
+              const expenseHeight = maxMonthlyVal > 0 ? Math.max(8, (m.expense / maxMonthlyVal) * 100) : 8;
+              const profitHeight = maxMonthlyVal > 0 ? Math.max(8, (Math.max(0, m.netProfit) / maxMonthlyVal) * 100) : 8;
+
+              return (
+                <button
+                  key={m.monthKey}
+                  type="button"
+                  onClick={() => setSelectedPnLMonth(m.monthKey)}
+                  className={`flex-1 min-w-[70px] sm:min-w-[90px] h-full flex flex-col items-center justify-end group transition-all rounded-xl p-1.5 ${
+                    isSelected ? 'bg-champagne-100/60 ring-2 ring-champagne-400 shadow-sm' : 'hover:bg-ivory-100/60'
+                  }`}
+                >
+                  {/* Tooltip on hover */}
+                  <div className="mb-2 opacity-0 group-hover:opacity-100 transition-opacity bg-charcoal-900 text-white text-[9px] font-bold py-1 px-2 rounded-lg pointer-events-none whitespace-nowrap shadow-lg z-20">
+                    Laba: {formatIDR(m.netProfit)} ({m.margin.toFixed(0)}%)
+                  </div>
+
+                  {/* 3 Comparative Bars Side-by-Side */}
+                  <div className="w-full flex items-end justify-center gap-1 sm:gap-1.5 h-36">
+                    {/* Income */}
+                    <div className="w-1/3 flex flex-col items-center h-full justify-end">
+                      <div
+                        className="w-full rounded-t-md bg-gradient-to-t from-emerald-600 to-emerald-400 transition-all group-hover:brightness-110"
+                        style={{ height: `${incomeHeight}%` }}
+                        title={`Pemasukan: ${formatIDR(m.income)}`}
+                      />
+                    </div>
+                    {/* Expense */}
+                    <div className="w-1/3 flex flex-col items-center h-full justify-end">
+                      <div
+                        className="w-full rounded-t-md bg-gradient-to-t from-rose-600 to-rose-400 transition-all group-hover:brightness-110"
+                        style={{ height: `${expenseHeight}%` }}
+                        title={`Pengeluaran: ${formatIDR(m.expense)}`}
+                      />
+                    </div>
+                    {/* Net Profit */}
+                    <div className="w-1/3 flex flex-col items-center h-full justify-end">
+                      <div
+                        className="w-full rounded-t-md bg-gradient-to-t from-gold-600 to-champagne-400 transition-all group-hover:brightness-110"
+                        style={{ height: `${profitHeight}%` }}
+                        title={`Laba Bersih: ${formatIDR(m.netProfit)}`}
+                      />
+                    </div>
+                  </div>
+
+                  <span className={`text-[10px] font-bold mt-2 truncate ${isSelected ? 'text-champagne-800' : 'text-charcoal-600'}`}>
+                    {m.shortLabel}
+                  </span>
+                  <span className="text-[9px] text-charcoal-400 font-medium">
+                    {m.monthKey === currentMonthStr ? 'Bulan Ini' : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Split Grid: Monthly Table & Category Expense Breakdown */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Table (2 cols) */}
+          <div className="lg:col-span-2 overflow-x-auto scroll-thin">
+            <div className="text-xs font-bold text-charcoal-800 mb-2.5 flex items-center justify-between">
+              <span>Rekapitulasi Laba Rugi Tiap Periode</span>
+              <span className="text-[10px] text-charcoal-400 font-normal">Diperbarui real-time</span>
+            </div>
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-ivory-200 text-[10px] font-bold uppercase tracking-wider text-charcoal-400">
+                  <th className="py-2.5 px-3">Periode</th>
+                  <th className="py-2.5 px-3 text-right">Pemasukan</th>
+                  <th className="py-2.5 px-3 text-right">Pengeluaran</th>
+                  <th className="py-2.5 px-3 text-right">Laba Bersih</th>
+                  <th className="py-2.5 px-3 text-center">Margin</th>
+                  <th className="py-2.5 px-3 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {monthlyPnLData.slice().reverse().map(m => {
+                  const isSelected = m.monthKey === selectedPnLMonth;
+                  return (
+                    <tr
+                      key={m.monthKey}
+                      onClick={() => setSelectedPnLMonth(m.monthKey)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected ? 'bg-champagne-50/80 font-semibold' : 'hover:bg-ivory-50/60'
+                      }`}
+                    >
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-charcoal-900">{m.label}</span>
+                          {m.monthKey === currentMonthStr && (
+                            <span className="chip bg-blue-50 text-blue-700 text-[8px] py-0 px-1.5">Kini</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-medium text-emerald-700">
+                        {formatIDR(m.income)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-medium text-rose-600">
+                        {formatIDR(m.expense)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-bold text-charcoal-900">
+                        {m.netProfit >= 0 ? '+' : ''}{formatIDR(m.netProfit)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <div className="inline-flex items-center gap-1.5">
+                          <div className="w-12 h-1.5 bg-ivory-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-champagne-500 rounded-full"
+                              style={{ width: `${Math.min(100, Math.max(0, m.margin))}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] text-charcoal-600">{m.margin.toFixed(0)}%</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <span className={`chip text-[9px] py-0.5 px-2 ${m.netProfit >= 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'}`}>
+                          {m.netProfit >= 0 ? 'Untung' : 'Rugi'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Expense Breakdown by Category for Selected Month (1 col) */}
+          <div className="p-4 rounded-2xl bg-ivory-50/60 border border-ivory-200 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h5 className="font-display text-xs font-bold text-charcoal-900 flex items-center gap-1.5">
+                  <PieChart className="w-3.5 h-3.5 text-champagne-600" />
+                  Alokasi Beban: {activeMonthData ? activeMonthData.shortLabel : ''}
+                </h5>
+                <span className="text-[10px] text-charcoal-500">
+                  Total: {formatIDR(activeMonthData ? activeMonthData.expense : 0)}
+                </span>
+              </div>
+
+              {activeMonthData && Object.keys(activeMonthData.categories).length > 0 ? (
+                <div className="space-y-3">
+                  {Object.entries(activeMonthData.categories).map(([catName, catAmount]) => {
+                    const pct = activeMonthData.expense > 0 ? (catAmount / activeMonthData.expense) * 100 : 0;
+                    return (
+                      <div key={catName} className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-charcoal-700 truncate max-w-[150px]">{catName}</span>
+                          <span className="font-bold text-charcoal-900">{formatIDR(catAmount)}</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-ivory-200 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-rose-400 to-amber-500 rounded-full"
+                            style={{ width: `${Math.min(100, Math.max(3, pct))}%` }}
+                          />
+                        </div>
+                        <div className="text-[9px] text-charcoal-400 text-right">{pct.toFixed(1)}% dari total beban</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-charcoal-400">
+                  Tidak ada catatan pengeluaran pada bulan ini.
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-ivory-200 flex items-center justify-between text-[10px] text-charcoal-500">
+              <span>Laba Bersih {activeMonthData ? activeMonthData.shortLabel : ''}:</span>
+              <span className="font-bold text-emerald-700 text-xs">
+                {activeMonthData ? formatIDR(activeMonthData.netProfit) : 'Rp 0'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Chart + schedule */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

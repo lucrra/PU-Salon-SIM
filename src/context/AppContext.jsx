@@ -72,7 +72,7 @@ export const AppProvider = ({ children }) => {
 
   // Profil Owner — dapat diubah sendiri oleh akun Owner
   const [ownerProfile, setOwnerProfile] = useState(() => loadState('ownerProfile', {
-    name: 'Yuni Puspita',
+    name: 'Owner (Pemilik)',
     email: 'owner@pusalon.co.id',
     phone: '0812-3456-7890',
     label: 'Owner / Pemilik',
@@ -224,7 +224,7 @@ export const AppProvider = ({ children }) => {
 
   // Autentikasi — login/logout simulasi (JWT-style session)
   const demoAccounts = [
-    { id: 'owner', role: 'owner', name: 'Yuni Puspita', email: 'owner@pusalon.co.id', label: 'Owner / Pemilik', password: 'demo123' },
+    { id: 'owner', role: 'owner', name: 'Owner (Pemilik)', email: 'owner@pusalon.co.id', label: 'Owner / Pemilik', password: 'demo123' },
     { id: 'admin', role: 'admin', name: 'Dian Kartika', email: 'admin@pusalon.co.id', label: 'Admin Salon', password: 'demo123' },
     { id: 'staff', role: 'staff', name: 'Budi Santoso', email: 'staff@pusalon.co.id', label: 'Staf / Stylist', password: 'demo123' }
   ];
@@ -283,7 +283,7 @@ export const AppProvider = ({ children }) => {
   const resetAllData = () => {
     setStaff(INITIAL_STAFF);
     setOwnerProfile({
-      name: 'Yuni Puspita',
+      name: 'Owner (Pemilik)',
       email: 'owner@pusalon.co.id',
       phone: '0812-3456-7890',
       label: 'Owner / Pemilik',
