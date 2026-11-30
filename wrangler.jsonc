@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pu-salon-sim",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-30",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pu-salon-db",
+      "database_id": "f0b204a3-b08b-4999-a016-d3eae496999d"
+    }
+  ]
+}

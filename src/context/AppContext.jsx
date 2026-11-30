@@ -92,6 +92,10 @@ export const AppProvider = ({ children }) => {
   // Active receipt modal
   const [activeReceipt, setActiveReceipt] = useState(null);
 
+  // Cloudflare D1 sync state
+  const [dbStatus, setDbStatus] = useState('connecting'); // 'connecting' | 'connected' | 'offline'
+  const dbHydratedRef = useRef(false);
+
   // Notifications / Toast
   const [toast, setToast] = useState(null);
 
@@ -102,28 +106,118 @@ export const AppProvider = ({ children }) => {
     }, 4000);
   };
 
-  // Sync to localStorage
-  useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); }, [staff]);
-  useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); }, [services]);
-  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); }, [products]);
-  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); }, [batches]);
-  useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); }, [customers]);
-  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); }, [appointments]);
-  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); }, [transactions]);
-  useEffect(() => { localStorage.setItem('pu_salon_suppliers', JSON.stringify(suppliers)); }, [suppliers]);
-  useEffect(() => { localStorage.setItem('pu_salon_pos', JSON.stringify(purchaseOrders)); }, [purchaseOrders]);
-  useEffect(() => { localStorage.setItem('pu_salon_finances', JSON.stringify(financialRecords)); }, [financialRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); }, [movements]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouses', JSON.stringify(warehouses)); }, [warehouses]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); }, [warehouseStock]);
+  // Sync helper for Cloudflare D1
+  const syncKeyToD1 = (key, value) => {
+    if (!dbHydratedRef.current) return;
+    fetch(`/api/state/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value })
+    }).catch(() => {});
+  };
+
+  // Hydrate or seed Cloudflare D1 on initial mount
+  useEffect(() => {
+    let cancelled = false;
+    const hydrateFromD1 = async () => {
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        if (!res.ok) throw new Error('D1 API unavailable');
+        const data = await res.json();
+        if (cancelled) return;
+
+        const remoteState = data?.state || {};
+        if (Object.keys(remoteState).length === 0) {
+          await fetch('/api/state/bulk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              entries: {
+                staff,
+                services,
+                products,
+                batches,
+                customers,
+                appointments,
+                transactions,
+                suppliers,
+                pos: purchaseOrders,
+                finances: financialRecords,
+                movements,
+                warehouses,
+                warehouseStock,
+                requisitions,
+                goodsReceipts,
+                stockTransfers,
+                stockAdjustments,
+                purchaseReturns,
+                role: userRole,
+                activeStaffId
+              }
+            })
+          });
+        } else {
+          if (remoteState.staff) setStaff(remoteState.staff);
+          if (remoteState.services) setServices(remoteState.services);
+          if (remoteState.products) setProducts(remoteState.products);
+          if (remoteState.batches) setBatches(remoteState.batches);
+          if (remoteState.customers) setCustomers(remoteState.customers);
+          if (remoteState.appointments) setAppointments(remoteState.appointments);
+          if (remoteState.transactions) setTransactions(remoteState.transactions);
+          if (remoteState.suppliers) setSuppliers(remoteState.suppliers);
+          if (remoteState.pos) setPurchaseOrders(remoteState.pos);
+          if (remoteState.finances) setFinancialRecords(remoteState.finances);
+          if (remoteState.movements) setMovements(remoteState.movements);
+          if (remoteState.warehouses) setWarehouses(remoteState.warehouses);
+          if (remoteState.warehouseStock) setWarehouseStock(remoteState.warehouseStock);
+          if (remoteState.requisitions) setRequisitions(remoteState.requisitions);
+          if (remoteState.goodsReceipts) setGoodsReceipts(remoteState.goodsReceipts);
+          if (remoteState.stockTransfers) setStockTransfers(remoteState.stockTransfers);
+          if (remoteState.stockAdjustments) setStockAdjustments(remoteState.stockAdjustments);
+          if (remoteState.purchaseReturns) setPurchaseReturns(remoteState.purchaseReturns);
+          if (remoteState.role) setUserRole(remoteState.role);
+          if (remoteState.activeStaffId) setActiveStaffId(remoteState.activeStaffId);
+        }
+
+        if (!cancelled) {
+          dbHydratedRef.current = true;
+          setDbStatus('connected');
+        }
+      } catch {
+        if (!cancelled) {
+          setDbStatus('offline');
+        }
+      }
+    };
+
+    hydrateFromD1();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Sync to localStorage & Cloudflare D1
+  useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
+  useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
+  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
+  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); syncKeyToD1('batches', batches); }, [batches]);
+  useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); syncKeyToD1('customers', customers); }, [customers]);
+  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); syncKeyToD1('appointments', appointments); }, [appointments]);
+  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); syncKeyToD1('transactions', transactions); }, [transactions]);
+  useEffect(() => { localStorage.setItem('pu_salon_suppliers', JSON.stringify(suppliers)); syncKeyToD1('suppliers', suppliers); }, [suppliers]);
+  useEffect(() => { localStorage.setItem('pu_salon_pos', JSON.stringify(purchaseOrders)); syncKeyToD1('pos', purchaseOrders); }, [purchaseOrders]);
+  useEffect(() => { localStorage.setItem('pu_salon_finances', JSON.stringify(financialRecords)); syncKeyToD1('finances', financialRecords); }, [financialRecords]);
+  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); syncKeyToD1('movements', movements); }, [movements]);
+  useEffect(() => { localStorage.setItem('pu_salon_warehouses', JSON.stringify(warehouses)); syncKeyToD1('warehouses', warehouses); }, [warehouses]);
+  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); syncKeyToD1('warehouseStock', warehouseStock); }, [warehouseStock]);
   useEffect(() => { warehouseStockRef.current = warehouseStock; }, [warehouseStock]);
-  useEffect(() => { localStorage.setItem('pu_salon_requisitions', JSON.stringify(requisitions)); }, [requisitions]);
-  useEffect(() => { localStorage.setItem('pu_salon_goodsReceipts', JSON.stringify(goodsReceipts)); }, [goodsReceipts]);
-  useEffect(() => { localStorage.setItem('pu_salon_stockTransfers', JSON.stringify(stockTransfers)); }, [stockTransfers]);
-  useEffect(() => { localStorage.setItem('pu_salon_stockAdjustments', JSON.stringify(stockAdjustments)); }, [stockAdjustments]);
-  useEffect(() => { localStorage.setItem('pu_salon_purchaseReturns', JSON.stringify(purchaseReturns)); }, [purchaseReturns]);
-  useEffect(() => { localStorage.setItem('pu_salon_role', JSON.stringify(userRole)); }, [userRole]);
-  useEffect(() => { localStorage.setItem('pu_salon_activeStaffId', JSON.stringify(activeStaffId)); }, [activeStaffId]);
+  useEffect(() => { localStorage.setItem('pu_salon_requisitions', JSON.stringify(requisitions)); syncKeyToD1('requisitions', requisitions); }, [requisitions]);
+  useEffect(() => { localStorage.setItem('pu_salon_goodsReceipts', JSON.stringify(goodsReceipts)); syncKeyToD1('goodsReceipts', goodsReceipts); }, [goodsReceipts]);
+  useEffect(() => { localStorage.setItem('pu_salon_stockTransfers', JSON.stringify(stockTransfers)); syncKeyToD1('stockTransfers', stockTransfers); }, [stockTransfers]);
+  useEffect(() => { localStorage.setItem('pu_salon_stockAdjustments', JSON.stringify(stockAdjustments)); syncKeyToD1('stockAdjustments', stockAdjustments); }, [stockAdjustments]);
+  useEffect(() => { localStorage.setItem('pu_salon_purchaseReturns', JSON.stringify(purchaseReturns)); syncKeyToD1('purchaseReturns', purchaseReturns); }, [purchaseReturns]);
+  useEffect(() => { localStorage.setItem('pu_salon_role', JSON.stringify(userRole)); syncKeyToD1('role', userRole); }, [userRole]);
+  useEffect(() => { localStorage.setItem('pu_salon_activeStaffId', JSON.stringify(activeStaffId)); syncKeyToD1('activeStaffId', activeStaffId); }, [activeStaffId]);
   useEffect(() => { localStorage.setItem('pu_salon_authenticated', JSON.stringify(isAuthenticated)); }, [isAuthenticated]);
   useEffect(() => { localStorage.setItem('pu_salon_currentUser', JSON.stringify(currentUser)); }, [currentUser]);
   useEffect(() => { localStorage.setItem('pu_salon_ownerProfile', JSON.stringify(ownerProfile)); }, [ownerProfile]);
@@ -212,6 +306,32 @@ export const AppProvider = ({ children }) => {
     setStockTransfers(INITIAL_STOCK_TRANSFERS);
     setStockAdjustments(INITIAL_STOCK_ADJUSTMENTS);
     setPurchaseReturns(INITIAL_PURCHASE_RETURNS);
+    fetch('/api/state/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entries: {
+          staff: INITIAL_STAFF,
+          services: INITIAL_SERVICES,
+          products: INITIAL_PRODUCTS,
+          batches: INITIAL_BATCHES,
+          customers: INITIAL_CUSTOMERS,
+          appointments: INITIAL_APPOINTMENTS,
+          transactions: INITIAL_TRANSACTIONS,
+          suppliers: INITIAL_SUPPLIERS,
+          pos: INITIAL_PURCHASE_ORDERS,
+          finances: INITIAL_FINANCIAL_RECORDS,
+          movements: INITIAL_INVENTORY_MOVEMENTS,
+          warehouses: INITIAL_WAREHOUSES,
+          warehouseStock: INITIAL_WAREHOUSE_STOCK,
+          requisitions: INITIAL_REQUISITIONS,
+          goodsReceipts: INITIAL_GOODS_RECEIPTS,
+          stockTransfers: INITIAL_STOCK_TRANSFERS,
+          stockAdjustments: INITIAL_STOCK_ADJUSTMENTS,
+          purchaseReturns: INITIAL_PURCHASE_RETURNS
+        }
+      })
+    }).catch(() => {});
     showToast('info', 'Data Direset', 'Semua data contoh PU Salon & Barbershop telah dikembalikan ke awal.');
   };
 
@@ -1303,6 +1423,7 @@ export const AppProvider = ({ children }) => {
         setInitialPOSCart,
         activeReceipt,
         setActiveReceipt,
+        dbStatus,
         toast,
         showToast,
         resetAllData,
