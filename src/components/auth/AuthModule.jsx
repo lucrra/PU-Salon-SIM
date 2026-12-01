@@ -22,15 +22,18 @@ export const AuthModule = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    setTimeout(() => {
-      const res = login({ email, password });
+    try {
+      const res = await login({ email, password });
       if (!res.success) setError(res.message);
+    } catch {
+      setError('Terjadi kesalahan saat masuk. Silakan coba lagi.');
+    } finally {
       setLoading(false);
-    }, 550);
+    }
   };
 
   return (
@@ -176,8 +179,14 @@ export const AuthModule = () => {
                   <button
                     key={acc.id}
                     type="button"
-                    onClick={() => {
-                      loginAs(acc.role);
+                    onClick={async () => {
+                      setError('');
+                      setLoading(true);
+                      try {
+                        await loginAs(acc.role);
+                      } finally {
+                        setLoading(false);
+                      }
                     }}
                     className="rounded-2xl border border-ivory-300 bg-white/70 hover:border-champagne-300 hover:bg-champagne-50/60 px-3 py-2.5 text-left transition group"
                   >

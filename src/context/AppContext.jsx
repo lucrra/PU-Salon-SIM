@@ -79,7 +79,8 @@ export const AppProvider = ({ children }) => {
   const [purchaseReturns, setPurchaseReturns] = useState(() => loadState('purchaseReturns', INITIAL_PURCHASE_RETURNS));
 
   // Current User Role: 'owner' | 'admin' | 'staff'
-  const [userRole, setUserRole] = useState(() => loadSession('role', 'owner'));
+  // Fallback ke hak terendah ('staff') agar sesi tanpa role tidak otomatis jadi Owner.
+  const [userRole, setUserRole] = useState(() => loadSession('role', 'staff'));
   const [activeStaffId, setActiveStaffId] = useState(() => loadSession('activeStaffId', 'stf-1'));
 
   // Profil Owner — dapat diubah sendiri oleh akun Owner
@@ -104,6 +105,13 @@ export const AppProvider = ({ children }) => {
   // Active receipt modal
   const [activeReceipt, setActiveReceipt] = useState(null);
 
+  // Cloudflare D1 sync state
+  const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
+  const dbHydratedRef = useRef(false);
+  // Token bearer dari worker (disimpan di sessionStorage, bukan localStorage)
+  const [authToken, setAuthToken] = useState(() => loadSession('authToken', null));
+  const authTokenRef = useRef(authToken);
+
   // Notifications / Toast
   const [toast, setToast] = useState(null);
 
@@ -113,6 +121,114 @@ export const AppProvider = ({ children }) => {
       setToast(null);
     }, 4000);
   };
+
+  useEffect(() => { authTokenRef.current = authToken; }, [authToken]);
+
+  const authHeaders = (extra = {}) => (
+    authTokenRef.current
+      ? { ...extra, Authorization: `Bearer ${authTokenRef.current}` }
+      : extra
+  );
+
+  // Sinkronkan satu key ke D1 hanya setelah hidrasi selesai & token tersedia.
+  const syncKeyToD1 = (key, value) => {
+    if (!dbHydratedRef.current || !authTokenRef.current) return;
+    fetch(`/api/state/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ value })
+    }).catch(() => {});
+  };
+
+  // Hidrasi dari D1 setelah login (token tersedia). Jika kosong, seed data awal.
+  // Catatan: role & activeStaffId tidak ikut disinkronkan (khusus sesi perangkat).
+  useEffect(() => {
+    if (!authToken) {
+      dbHydratedRef.current = false;
+      setDbStatus('offline');
+      return undefined;
+    }
+
+    let cancelled = false;
+    const hydrateFromD1 = async () => {
+      setDbStatus('connecting');
+      try {
+        const res = await fetch('/api/state', {
+          cache: 'no-store',
+          headers: authHeaders()
+        });
+        if (!res.ok) throw new Error(`D1 API ${res.status}`);
+        const data = await res.json();
+        if (cancelled) return;
+
+        const remoteState = data?.state || {};
+        const canSeed = userRole === 'owner' || userRole === 'admin';
+        if (Object.keys(remoteState).length === 0 && canSeed) {
+          await fetch('/api/state/bulk', {
+            method: 'POST',
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              entries: {
+                staff,
+                services,
+                products,
+                batches,
+                customers,
+                appointments,
+                transactions,
+                suppliers,
+                pos: purchaseOrders,
+                finances: financialRecords,
+                movements,
+                warehouses,
+                warehouseStock,
+                requisitions,
+                goodsReceipts,
+                stockTransfers,
+                stockAdjustments,
+                purchaseReturns
+              }
+            })
+          });
+        } else {
+          if (remoteState.staff) setStaff(remoteState.staff);
+          if (remoteState.services) setServices(remoteState.services);
+          if (remoteState.products) setProducts(remoteState.products);
+          if (remoteState.batches) setBatches(remoteState.batches);
+          if (remoteState.customers) setCustomers(remoteState.customers);
+          if (remoteState.appointments) setAppointments(remoteState.appointments);
+          if (remoteState.transactions) setTransactions(remoteState.transactions);
+          if (remoteState.suppliers) setSuppliers(remoteState.suppliers);
+          if (remoteState.pos) setPurchaseOrders(remoteState.pos);
+          if (remoteState.finances) setFinancialRecords(remoteState.finances);
+          if (remoteState.movements) setMovements(remoteState.movements);
+          if (remoteState.warehouses) setWarehouses(remoteState.warehouses);
+          if (remoteState.warehouseStock) setWarehouseStock(remoteState.warehouseStock);
+          if (remoteState.requisitions) setRequisitions(remoteState.requisitions);
+          if (remoteState.goodsReceipts) setGoodsReceipts(remoteState.goodsReceipts);
+          if (remoteState.stockTransfers) setStockTransfers(remoteState.stockTransfers);
+          if (remoteState.stockAdjustments) setStockAdjustments(remoteState.stockAdjustments);
+          if (remoteState.purchaseReturns) setPurchaseReturns(remoteState.purchaseReturns);
+        }
+
+        if (!cancelled) {
+          dbHydratedRef.current = true;
+          setDbStatus('connected');
+        }
+      } catch {
+        if (!cancelled) {
+          dbHydratedRef.current = false;
+          setDbStatus('offline');
+        }
+      }
+    };
+
+    hydrateFromD1();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
 
   // Mode Privasi: default aktif. Data kontak & alamat pelanggan disamarkan.
   // Hanya Owner/Admin yang boleh menampilkan PII secara penuh.
@@ -142,46 +258,56 @@ export const AppProvider = ({ children }) => {
     });
   }, []);
 
-  // Sync to localStorage
-  useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); }, [staff]);
-  useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); }, [services]);
-  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); }, [products]);
-  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); }, [batches]);
-  useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); }, [customers]);
-  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); }, [appointments]);
-  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); }, [transactions]);
-  useEffect(() => { localStorage.setItem('pu_salon_suppliers', JSON.stringify(suppliers)); }, [suppliers]);
-  useEffect(() => { localStorage.setItem('pu_salon_pos', JSON.stringify(purchaseOrders)); }, [purchaseOrders]);
-  useEffect(() => { localStorage.setItem('pu_salon_finances', JSON.stringify(financialRecords)); }, [financialRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); }, [movements]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouses', JSON.stringify(warehouses)); }, [warehouses]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); }, [warehouseStock]);
+  // Sync to localStorage (offline-first) & Cloudflare D1 (saat terautentikasi)
+  useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
+  useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
+  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
+  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); syncKeyToD1('batches', batches); }, [batches]);
+  useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); syncKeyToD1('customers', customers); }, [customers]);
+  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); syncKeyToD1('appointments', appointments); }, [appointments]);
+  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); syncKeyToD1('transactions', transactions); }, [transactions]);
+  useEffect(() => { localStorage.setItem('pu_salon_suppliers', JSON.stringify(suppliers)); syncKeyToD1('suppliers', suppliers); }, [suppliers]);
+  useEffect(() => { localStorage.setItem('pu_salon_pos', JSON.stringify(purchaseOrders)); syncKeyToD1('pos', purchaseOrders); }, [purchaseOrders]);
+  useEffect(() => { localStorage.setItem('pu_salon_finances', JSON.stringify(financialRecords)); syncKeyToD1('finances', financialRecords); }, [financialRecords]);
+  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); syncKeyToD1('movements', movements); }, [movements]);
+  useEffect(() => { localStorage.setItem('pu_salon_warehouses', JSON.stringify(warehouses)); syncKeyToD1('warehouses', warehouses); }, [warehouses]);
+  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); syncKeyToD1('warehouseStock', warehouseStock); }, [warehouseStock]);
   useEffect(() => { warehouseStockRef.current = warehouseStock; }, [warehouseStock]);
-  useEffect(() => { localStorage.setItem('pu_salon_requisitions', JSON.stringify(requisitions)); }, [requisitions]);
-  useEffect(() => { localStorage.setItem('pu_salon_goodsReceipts', JSON.stringify(goodsReceipts)); }, [goodsReceipts]);
-  useEffect(() => { localStorage.setItem('pu_salon_stockTransfers', JSON.stringify(stockTransfers)); }, [stockTransfers]);
-  useEffect(() => { localStorage.setItem('pu_salon_stockAdjustments', JSON.stringify(stockAdjustments)); }, [stockAdjustments]);
-  useEffect(() => { localStorage.setItem('pu_salon_purchaseReturns', JSON.stringify(purchaseReturns)); }, [purchaseReturns]);
+  useEffect(() => { localStorage.setItem('pu_salon_requisitions', JSON.stringify(requisitions)); syncKeyToD1('requisitions', requisitions); }, [requisitions]);
+  useEffect(() => { localStorage.setItem('pu_salon_goodsReceipts', JSON.stringify(goodsReceipts)); syncKeyToD1('goodsReceipts', goodsReceipts); }, [goodsReceipts]);
+  useEffect(() => { localStorage.setItem('pu_salon_stockTransfers', JSON.stringify(stockTransfers)); syncKeyToD1('stockTransfers', stockTransfers); }, [stockTransfers]);
+  useEffect(() => { localStorage.setItem('pu_salon_stockAdjustments', JSON.stringify(stockAdjustments)); syncKeyToD1('stockAdjustments', stockAdjustments); }, [stockAdjustments]);
+  useEffect(() => { localStorage.setItem('pu_salon_purchaseReturns', JSON.stringify(purchaseReturns)); syncKeyToD1('purchaseReturns', purchaseReturns); }, [purchaseReturns]);
   useEffect(() => { sessionStorage.setItem('pu_salon_role', JSON.stringify(userRole)); }, [userRole]);
   useEffect(() => { sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify(activeStaffId)); }, [activeStaffId]);
   useEffect(() => { sessionStorage.setItem('pu_salon_authenticated', JSON.stringify(isAuthenticated)); }, [isAuthenticated]);
   useEffect(() => { sessionStorage.setItem('pu_salon_currentUser', JSON.stringify(currentUser)); }, [currentUser]);
+  useEffect(() => {
+    if (authToken) sessionStorage.setItem('pu_salon_authToken', JSON.stringify(authToken));
+    else sessionStorage.removeItem('pu_salon_authToken');
+  }, [authToken]);
   useEffect(() => { localStorage.setItem('pu_salon_ownerProfile', JSON.stringify(ownerProfile)); }, [ownerProfile]);
 
-  // Autentikasi — login/logout simulasi (JWT-style session)
+  // Autentikasi — validasi kredensial demo lokal (offline-first) lalu tukar
+  // dengan bearer token dari worker bila tersedia. Tanpa worker, aplikasi tetap
+  // berjalan offline dan hanya memakai localStorage.
   const demoAccounts = [
     { id: 'owner', role: 'owner', name: 'Yuni Puspita', email: 'owner@pusalon.co.id', label: 'Owner / Pemilik', password: 'demo123' },
     { id: 'admin', role: 'admin', name: 'Dian Kartika', email: 'admin@pusalon.co.id', label: 'Admin Salon', password: 'demo123' },
     { id: 'staff', role: 'staff', name: 'Budi Santoso', email: 'staff@pusalon.co.id', label: 'Staf / Stylist', password: 'demo123' }
   ];
 
-  const login = ({ email, password }) => {
+  const login = async ({ email, password }) => {
     const account = demoAccounts.find(a => a.email.toLowerCase() === String(email || '').trim().toLowerCase());
     if (!account || password !== account.password) {
       return { success: false, message: 'Email atau password tidak sesuai. Gunakan akun demo di bawah.' };
     }
     setUserRole(account.role);
     if (account.role === 'staff') setActiveStaffId('stf-1');
+    // Tulis eksplisit agar role tetap benar saat halaman di-refresh,
+    // meskipun nilai state tidak berubah dari sesi sebelumnya.
+    sessionStorage.setItem('pu_salon_role', JSON.stringify(account.role));
+    sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify(account.role === 'staff' ? 'stf-1' : activeStaffId));
     const profile = account.role === 'owner'
       ? {
           name: ownerProfile.name || account.name,
@@ -198,6 +324,24 @@ export const AppProvider = ({ children }) => {
     });
     setIsAuthenticated(true);
     setPrivacyModeState(true);
+
+    // Tukar kredensial dengan bearer token worker (opsional).
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: account.email, password: account.password })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAuthToken(data?.token || null);
+      } else {
+        setAuthToken(null);
+      }
+    } catch {
+      setAuthToken(null);
+    }
+
     showToast('success', 'Login Berhasil', `Selamat datang kembali, ${profile.name}!`);
     return { success: true, account };
   };
@@ -224,7 +368,11 @@ export const AppProvider = ({ children }) => {
     setCurrentUser(null);
     setActiveTab('dashboard');
     setPrivacyModeState(true);
-    ['authenticated', 'currentUser', 'role', 'activeStaffId'].forEach((key) => {
+    setUserRole('staff');
+    setAuthToken(null);
+    dbHydratedRef.current = false;
+    setDbStatus('offline');
+    ['authenticated', 'currentUser', 'role', 'activeStaffId', 'authToken'].forEach((key) => {
       sessionStorage.removeItem(`pu_salon_${key}`);
     });
     showToast(
@@ -284,6 +432,38 @@ export const AppProvider = ({ children }) => {
     setStockTransfers(INITIAL_STOCK_TRANSFERS);
     setStockAdjustments(INITIAL_STOCK_ADJUSTMENTS);
     setPurchaseReturns(INITIAL_PURCHASE_RETURNS);
+
+    // Sinkronkan reset ke D1 (hanya jika terautentikasi). Worker menolak
+    // permintaan dari role Staf.
+    if (authTokenRef.current) {
+      fetch('/api/state/reset', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          entries: {
+            staff: INITIAL_STAFF,
+            services: INITIAL_SERVICES,
+            products: INITIAL_PRODUCTS,
+            batches: INITIAL_BATCHES,
+            customers: INITIAL_CUSTOMERS,
+            appointments: INITIAL_APPOINTMENTS,
+            transactions: INITIAL_TRANSACTIONS,
+            suppliers: INITIAL_SUPPLIERS,
+            pos: INITIAL_PURCHASE_ORDERS,
+            finances: INITIAL_FINANCIAL_RECORDS,
+            movements: INITIAL_INVENTORY_MOVEMENTS,
+            warehouses: INITIAL_WAREHOUSES,
+            warehouseStock: INITIAL_WAREHOUSE_STOCK,
+            requisitions: INITIAL_REQUISITIONS,
+            goodsReceipts: INITIAL_GOODS_RECEIPTS,
+            stockTransfers: INITIAL_STOCK_TRANSFERS,
+            stockAdjustments: INITIAL_STOCK_ADJUSTMENTS,
+            purchaseReturns: INITIAL_PURCHASE_RETURNS
+          }
+        })
+      }).catch(() => {});
+    }
+
     showToast('info', 'Data Direset', 'Semua data contoh PU Salon & Barbershop telah dikembalikan ke awal.');
   };
 
@@ -1366,6 +1546,7 @@ export const AppProvider = ({ children }) => {
         canRevealPII,
         isAuthenticated,
         currentUser,
+        dbStatus,
         ownerProfile,
         updateOwnerProfile,
         demoAccounts,

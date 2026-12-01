@@ -7,7 +7,7 @@ import { join, relative, extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const ROOT = process.cwd();
-const SCAN_DIRS = ['src', 'scripts'];
+const SCAN_DIRS = ['src', 'scripts', 'worker'];
 const SCAN_FILES = ['index.html', 'vite.config.js', 'vercel.json', '.env.example'];
 const TEXT_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.json', '.html', '.css', '.md', '.env', '.example']);
 

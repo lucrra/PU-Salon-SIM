@@ -722,9 +722,10 @@ export const INITIAL_PURCHASE_ORDERS = [
 ];
 
 export const INITIAL_FINANCIAL_RECORDS = [
+  // November 2026
   {
     id: "fin-1",
-    type: "income", // income, expense
+    type: "income",
     category: "POS Sales",
     description: "Pendapatan POS Kasir #INV-20261120-001",
     amount: 190000,
@@ -800,6 +801,174 @@ export const INITIAL_FINANCIAL_RECORDS = [
     amount: 5200000,
     date: "2026-11-07",
     paymentMethod: "Tunai & QRIS",
+    referenceId: null
+  },
+
+  // Oktober 2026
+  {
+    id: "fin-101",
+    type: "income",
+    category: "POS Sales",
+    description: "Total Omzet Layanan & Ritel Salon - Oktober",
+    amount: 15400000,
+    date: "2026-10-31",
+    paymentMethod: "Tunai & QRIS",
+    referenceId: null
+  },
+  {
+    id: "fin-102",
+    type: "expense",
+    category: "Restock Bahan & Produk",
+    description: "Restock Moroccanoil & Suavecito Pomade",
+    amount: 2800000,
+    date: "2026-10-15",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-103",
+    type: "expense",
+    category: "Utilitas & Operasional",
+    description: "Listrik PLN, Air PDAM & Internet",
+    amount: 1800000,
+    date: "2026-10-10",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-104",
+    type: "expense",
+    category: "Promosi & Marketing",
+    description: "Iklan Instagram & Google Ads Promo Weekend",
+    amount: 600000,
+    date: "2026-10-05",
+    paymentMethod: "Kartu Kredit",
+    referenceId: null
+  },
+
+  // September 2026
+  {
+    id: "fin-201",
+    type: "income",
+    category: "POS Sales",
+    description: "Total Omzet Layanan & Ritel Salon - September",
+    amount: 12600000,
+    date: "2026-09-30",
+    paymentMethod: "Tunai & QRIS",
+    referenceId: null
+  },
+  {
+    id: "fin-202",
+    type: "expense",
+    category: "Restock Bahan & Produk",
+    description: "Bahan Pewarnaan & Bleaching Matrix / L'Oreal",
+    amount: 1950000,
+    date: "2026-09-18",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-203",
+    type: "expense",
+    category: "Utilitas & Operasional",
+    description: "Tagihan Listrik, Internet & Kebersihan",
+    amount: 1750000,
+    date: "2026-09-10",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-204",
+    type: "expense",
+    category: "Pemeliharaan & Aset",
+    description: "Servis Rutin Kursi Barber & Clipper Sterilizer",
+    amount: 700000,
+    date: "2026-09-05",
+    paymentMethod: "Tunai",
+    referenceId: null
+  },
+
+  // Agustus 2026
+  {
+    id: "fin-301",
+    type: "income",
+    category: "POS Sales",
+    description: "Total Omzet Layanan & Ritel Salon - Agustus",
+    amount: 13900000,
+    date: "2026-08-31",
+    paymentMethod: "Tunai & QRIS",
+    referenceId: null
+  },
+  {
+    id: "fin-302",
+    type: "expense",
+    category: "Restock Bahan & Produk",
+    description: "Pengadaan Handuk Mikro & Kertas Leher Barbershop",
+    amount: 2200000,
+    date: "2026-08-20",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-303",
+    type: "expense",
+    category: "Utilitas & Operasional",
+    description: "Tagihan Listrik PLN & Biznet Fiber",
+    amount: 1700000,
+    date: "2026-08-10",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-304",
+    type: "expense",
+    category: "Promosi & Marketing",
+    description: "Kupon Diskon Kemerdekaan 17 Agustus",
+    amount: 500000,
+    date: "2026-08-12",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+
+  // Juli 2026
+  {
+    id: "fin-401",
+    type: "income",
+    category: "POS Sales",
+    description: "Total Omzet Layanan & Ritel Salon - Juli",
+    amount: 11850000,
+    date: "2026-07-31",
+    paymentMethod: "Tunai & QRIS",
+    referenceId: null
+  },
+  {
+    id: "fin-402",
+    type: "expense",
+    category: "Restock Bahan & Produk",
+    description: "Restock Shaving Cream & Razor Blades",
+    amount: 1850000,
+    date: "2026-07-16",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-403",
+    type: "expense",
+    category: "Utilitas & Operasional",
+    description: "Tagihan Listrik, PDAM & Internet",
+    amount: 1650000,
+    date: "2026-07-10",
+    paymentMethod: "Transfer Bank",
+    referenceId: null
+  },
+  {
+    id: "fin-404",
+    type: "expense",
+    category: "Pemeliharaan & Aset",
+    description: "Penggantian Filter AC & Lampu Salon",
+    amount: 450000,
+    date: "2026-07-04",
+    paymentMethod: "Tunai",
     referenceId: null
   }
 ];

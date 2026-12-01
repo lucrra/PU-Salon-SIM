@@ -7,8 +7,8 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 ## 1. Hasil audit singkat
 
 - **API key / secret:** tidak ditemukan API key, private key, token, atau kredensial lain yang ter-hardcode di source maupun riwayat git.
-- **Aplikasi saat ini adalah demo frontend-only.** Tidak ada backend, tidak ada panggilan API eksternal, dan seluruh data disimpan di `localStorage` browser.
-- **Risiko utama:** data pelanggan (nama, nomor HP, alamat, tanggal lahir, catatan) tersimpan plaintext dan sebelumnya ditampilkan penuh; sesi login juga persisten tanpa batas waktu.
+- **Arsitektur:** frontend React (offline-first via `localStorage`) + Cloudflare Worker dengan database D1 untuk sinkronisasi state. Endpoint `/api/*` dilindungi bearer token bertanda tangan (lihat 2.5).
+- **Risiko utama:** data pelanggan (nama, nomor HP, alamat, tanggal lahir, catatan) disimpan plaintext dan disinkronkan ke D1; sesi login sebelumnya persisten tanpa batas waktu.
 
 ---
 
@@ -46,13 +46,23 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 - `Referrer-Policy: no-referrer`, `Permissions-Policy` (kamera/mikrofon/lokasi/payment dimatikan).
 - `Cross-Origin-Opener-Policy`, `X-Permitted-Cross-Domain-Policies`.
 
+### 2.5 API D1 (Cloudflare Worker)
+
+- `POST /api/auth/login` menukar kredensial demo dengan **bearer token HMAC-SHA256** (masa berlaku 12 jam) yang ditandatangani `AUTH_SECRET` milik server.
+- **Semua endpoint `/api/*` wajib token**, kecuali `/api/health` dan `/api/auth/login`. Tanpa token yang valid, `/api/state` mengembalikan **401 Unauthorized**.
+- `POST /api/state/bulk` dan `POST /api/state/reset` hanya untuk **Owner/Admin**; role Staf mendapat **403 Forbidden**.
+- Token disimpan di `sessionStorage` dan dihapus saat logout/auto-logout. Frontend tetap bisa dipakai offline (tanpa worker) memakai `localStorage`.
+- `role` dan `activeStaffId` **tidak** disinkronkan ke D1 karena bersifat sesi perangkat, sehingga sesi staf tidak menimpa role pengguna lain.
+- Set secret dengan `npx wrangler secret put AUTH_SECRET` (nilai acak panjang, mis. `openssl rand -hex 32`). Jangan pernah menaruhnya di `wrangler.jsonc`, `.env` yang ter-commit, atau frontend.
+
 ---
 
 ## 3. Batasan penting
 
-- **Masking di sisi klien bukan batas keamanan.** Pengguna yang membuka DevTools tetap dapat membaca `localStorage`. Masking hanya mencegah PII terlihat sekilas di layar.
-- **Akun demo bersifat publik** (`owner/admin/staff@pusalon.co.id` / `demo123`). Jangan gunakan kredensial ini untuk data nyata.
-- Data pelanggan masih disimpan plaintext di perangkat. Siapa pun yang memiliki akses ke browser/profil pengguna dapat membacanya.
+- **Masking di sisi klien bukan batas keamanan.** Pengguna yang membuka DevTools tetap dapat membaca `localStorage`/state dan data D1 yang diterima. Masking hanya mencegah PII terlihat sekilas di layar.
+- **Akun demo bersifat publik** (`owner/admin/staff@pusalon.co.id` / `demo123`). Siapa pun yang tahu kredensial ini dapat memperoleh token dan membaca data D1. Jangan gunakan kredensial ini untuk data nyata.
+- **Token bearer disimpan di `sessionStorage`** sehingga rentan jika terjadi XSS; CSP ketat membantu tetapi bukan jaminan. Auth produksi harus memakai cookie `HttpOnly`.
+- Data pelanggan masih disimpan plaintext di perangkat dan di D1. Siapa pun yang memiliki akses ke browser/profil pengguna atau database dapat membacanya.
 - Belum ada audit log akses PII, enkripsi at-rest, atau persetujuan (consent) pelanggan.
 
 ---
@@ -67,6 +77,7 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 6. Rotasi kredensial demo, aktifkan MFA untuk Owner/Admin, dan terapkan password policy.
 7. Jalankan `npm audit`, `npm run security:check`, dan secret scanning (mis. gitleaks) di CI.
 8. Tinjau ulang CSP setelah menambahkan layanan eksternal baru.
+9. Set `AUTH_SECRET` di Cloudflare Worker (`wrangler secret put AUTH_SECRET`) dan rotasi berkala; jangan pernah commit nilainya.
 
 ---
 
