@@ -111,6 +111,19 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 
 ---
 
+## 🔐 Keamanan Data
+
+- **Tidak ada API key di frontend.** Secret wajib disimpan di backend; hanya variabel `VITE_*` yang masuk ke bundle publik.
+- **Sesi login** disimpan di `sessionStorage` dan berakhir otomatis setelah 30 menit tanpa aktivitas.
+- **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
+- **Ekspor CSV** dilindungi dari formula injection.
+- **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json`.
+- Jalankan `npm run security:check` sebelum commit untuk memindai potensi secret.
+
+Detail lengkap, batasan, dan checklist produksi ada di [SECURITY.md](SECURITY.md).
+
+---
+
 ## 💻 Panduan Menjalankan Aplikasi Secara Lokal
 
 ### Prasyarat

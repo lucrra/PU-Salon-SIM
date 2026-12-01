@@ -36,6 +36,18 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  // Sesi autentikasi disimpan di sessionStorage: hilang saat tab/browser ditutup
+  // sehingga sesi tidak tertinggal tanpa batas waktu di perangkat bersama.
+  const loadSession = (key, fallback) => {
+    try {
+      const saved = sessionStorage.getItem(`pu_salon_${key}`);
+      return saved ? JSON.parse(saved) : fallback;
+    } catch (e) {
+      console.error(`Error loading session ${key}`, e);
+      return fallback;
+    }
+  };
+
   // Gabungkan data tersimpan dengan entri baru dari data awal (tanpa menghapus data pengguna)
   const loadMergedState = (key, defaults) => {
     const saved = loadState(key, null);
@@ -67,8 +79,8 @@ export const AppProvider = ({ children }) => {
   const [purchaseReturns, setPurchaseReturns] = useState(() => loadState('purchaseReturns', INITIAL_PURCHASE_RETURNS));
 
   // Current User Role: 'owner' | 'admin' | 'staff'
-  const [userRole, setUserRole] = useState(() => loadState('role', 'owner'));
-  const [activeStaffId, setActiveStaffId] = useState(() => loadState('activeStaffId', 'stf-1'));
+  const [userRole, setUserRole] = useState(() => loadSession('role', 'owner'));
+  const [activeStaffId, setActiveStaffId] = useState(() => loadSession('activeStaffId', 'stf-1'));
 
   // Profil Owner — dapat diubah sendiri oleh akun Owner
   const [ownerProfile, setOwnerProfile] = useState(() => loadState('ownerProfile', {
@@ -80,8 +92,8 @@ export const AppProvider = ({ children }) => {
   }));
 
   // Autentikasi (simulasi JWT login)
-  const [isAuthenticated, setIsAuthenticated] = useState(() => loadState('authenticated', false));
-  const [currentUser, setCurrentUser] = useState(() => loadState('currentUser', null));
+  const [isAuthenticated, setIsAuthenticated] = useState(() => loadSession('authenticated', false));
+  const [currentUser, setCurrentUser] = useState(() => loadSession('currentUser', null));
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -101,6 +113,34 @@ export const AppProvider = ({ children }) => {
       setToast(null);
     }, 4000);
   };
+
+  // Mode Privasi: default aktif. Data kontak & alamat pelanggan disamarkan.
+  // Hanya Owner/Admin yang boleh menampilkan PII secara penuh.
+  const [privacyMode, setPrivacyModeState] = useState(true);
+  const canRevealPII = userRole === 'owner' || userRole === 'admin';
+
+  const setPrivacyMode = (enabled) => {
+    const next = Boolean(enabled);
+    if (!next && !canRevealPII) {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat menampilkan data sensitif pelanggan.');
+      return;
+    }
+    setPrivacyModeState(next);
+    showToast(
+      next ? 'success' : 'info',
+      next ? 'Mode Privasi Aktif' : 'Data Sensitif Ditampilkan',
+      next
+        ? 'Nomor HP, alamat, dan tanggal lahir pelanggan kembali disamarkan.'
+        : 'Pastikan layar tidak terlihat orang lain dan aktifkan kembali setelah selesai.'
+    );
+  };
+
+  // Bersihkan kunci sesi lama di localStorage agar tidak tertinggal di perangkat.
+  useEffect(() => {
+    ['role', 'activeStaffId', 'authenticated', 'currentUser'].forEach((key) => {
+      localStorage.removeItem(`pu_salon_${key}`);
+    });
+  }, []);
 
   // Sync to localStorage
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); }, [staff]);
@@ -122,10 +162,10 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { localStorage.setItem('pu_salon_stockTransfers', JSON.stringify(stockTransfers)); }, [stockTransfers]);
   useEffect(() => { localStorage.setItem('pu_salon_stockAdjustments', JSON.stringify(stockAdjustments)); }, [stockAdjustments]);
   useEffect(() => { localStorage.setItem('pu_salon_purchaseReturns', JSON.stringify(purchaseReturns)); }, [purchaseReturns]);
-  useEffect(() => { localStorage.setItem('pu_salon_role', JSON.stringify(userRole)); }, [userRole]);
-  useEffect(() => { localStorage.setItem('pu_salon_activeStaffId', JSON.stringify(activeStaffId)); }, [activeStaffId]);
-  useEffect(() => { localStorage.setItem('pu_salon_authenticated', JSON.stringify(isAuthenticated)); }, [isAuthenticated]);
-  useEffect(() => { localStorage.setItem('pu_salon_currentUser', JSON.stringify(currentUser)); }, [currentUser]);
+  useEffect(() => { sessionStorage.setItem('pu_salon_role', JSON.stringify(userRole)); }, [userRole]);
+  useEffect(() => { sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify(activeStaffId)); }, [activeStaffId]);
+  useEffect(() => { sessionStorage.setItem('pu_salon_authenticated', JSON.stringify(isAuthenticated)); }, [isAuthenticated]);
+  useEffect(() => { sessionStorage.setItem('pu_salon_currentUser', JSON.stringify(currentUser)); }, [currentUser]);
   useEffect(() => { localStorage.setItem('pu_salon_ownerProfile', JSON.stringify(ownerProfile)); }, [ownerProfile]);
 
   // Autentikasi — login/logout simulasi (JWT-style session)
@@ -154,10 +194,10 @@ export const AppProvider = ({ children }) => {
     setCurrentUser({
       ...profile,
       role: account.role,
-      token: `jwt.${btoa(`${account.email}:${Date.now()}`).replace(/=/g, '')}.demo`,
       loginAt: new Date().toISOString()
     });
     setIsAuthenticated(true);
+    setPrivacyModeState(true);
     showToast('success', 'Login Berhasil', `Selamat datang kembali, ${profile.name}!`);
     return { success: true, account };
   };
@@ -178,12 +218,44 @@ export const AppProvider = ({ children }) => {
     return login({ email: account.email, password: account.password });
   };
 
-  const logout = () => {
+  const logout = (reason) => {
+    const idle = reason === 'idle';
     setIsAuthenticated(false);
     setCurrentUser(null);
     setActiveTab('dashboard');
-    showToast('info', 'Sesi Berakhir', 'Anda telah keluar dari sistem dengan aman.');
+    setPrivacyModeState(true);
+    ['authenticated', 'currentUser', 'role', 'activeStaffId'].forEach((key) => {
+      sessionStorage.removeItem(`pu_salon_${key}`);
+    });
+    showToast(
+      'info',
+      'Sesi Berakhir',
+      idle
+        ? 'Sesi berakhir otomatis setelah 30 menit tanpa aktivitas. Silakan masuk kembali.'
+        : 'Anda telah keluar dari sistem dengan aman.'
+    );
   };
+
+  // Auto-logout setelah 30 menit tanpa aktivitas pengguna.
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const IDLE_LIMIT_MS = 30 * 60 * 1000;
+    let timerId;
+
+    const resetTimer = () => {
+      clearTimeout(timerId);
+      timerId = setTimeout(() => logout('idle'), IDLE_LIMIT_MS);
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((eventName) => window.addEventListener(eventName, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      clearTimeout(timerId);
+      events.forEach((eventName) => window.removeEventListener(eventName, resetTimer));
+    };
+  }, [isAuthenticated]);
 
   // Reset to demo data
   const resetAllData = () => {
@@ -1289,6 +1361,9 @@ export const AppProvider = ({ children }) => {
         setUserRole,
         activeStaffId,
         setActiveStaffId,
+        privacyMode,
+        setPrivacyMode,
+        canRevealPII,
         isAuthenticated,
         currentUser,
         ownerProfile,

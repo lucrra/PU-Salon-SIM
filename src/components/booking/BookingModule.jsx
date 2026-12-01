@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { maskPhone } from '../../utils/privacy';
 import {
   CalendarDays,
   Plus,
@@ -29,7 +30,8 @@ export const BookingModule = () => {
     checkStaffAvailability,
     checkOperatingHours,
     userRole,
-    activeStaffId
+    activeStaffId,
+    privacyMode
   } = useApp();
 
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'calendar'
@@ -352,7 +354,9 @@ export const BookingModule = () => {
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-bold text-charcoal-900">{apt.customerName}</div>
-                        <div className="text-[11px] text-charcoal-500">{apt.customerPhone}</div>
+                        <div className="text-[11px] text-charcoal-500">
+                          {privacyMode ? maskPhone(apt.customerPhone) : apt.customerPhone}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-charcoal-800">{apt.serviceNames.join(', ')}</div>
@@ -467,7 +471,9 @@ export const BookingModule = () => {
                 >
                   <option value="new">+ Pelanggan Baru / Walk-In</option>
                   {customers.map(c => (
-                    <option key={c.id} value={c.id}>{c.name} ({c.phone}) - {c.tier}</option>
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({privacyMode ? maskPhone(c.phone) : c.phone}) - {c.tier}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -489,11 +495,17 @@ export const BookingModule = () => {
                   <input
                     type="text"
                     required
-                    value={formData.customerPhone}
+                    value={privacyMode && formData.customerId ? maskPhone(formData.customerPhone) : formData.customerPhone}
                     onChange={(e) => setFormData(prev => ({ ...prev, customerPhone: e.target.value }))}
+                    disabled={privacyMode && !!formData.customerId}
                     placeholder="0812-xxxx-xxxx"
-                    className="w-full px-3 py-2 bg-ivory-100/70 border border-ivory-300 rounded-xl text-xs focus:outline-none focus:border-champagne-500"
+                    className="w-full px-3 py-2 bg-ivory-100/70 border border-ivory-300 rounded-xl text-xs focus:outline-none focus:border-champagne-500 disabled:opacity-70 disabled:cursor-not-allowed"
                   />
+                  {privacyMode && formData.customerId && (
+                    <p className="text-[10px] text-charcoal-400 mt-1">
+                      Kontak pelanggan dikunci oleh Mode Privasi. Hanya Owner/Admin yang dapat menampilkan & mengubahnya.
+                    </p>
+                  )}
                 </div>
               </div>
 

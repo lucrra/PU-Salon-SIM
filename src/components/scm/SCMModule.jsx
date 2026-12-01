@@ -34,6 +34,7 @@ import {
   FileSpreadsheet,
   ExternalLink
 } from 'lucide-react';
+import { escapeCSVCell } from '../../utils/privacy';
 
 const rupiah = (n) => `Rp ${Number(n || 0).toLocaleString('id-ID')}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -114,15 +115,10 @@ const KpiCard = ({ label, value, hint, icon: Icon, tone }) => {
   );
 };
 
-// CSV Export Helper
+// CSV Export Helper (sel di-escape untuk mencegah formula injection)
 const exportToCSV = (filename, headers, rows) => {
-  const escapeCsv = (val) => {
-    if (val === null || val === undefined) return '""';
-    const s = String(val).replace(/"/g, '""');
-    return `"${s}"`;
-  };
-  const headerLine = headers.map(h => escapeCsv(h.label)).join(',');
-  const rowLines = rows.map(r => headers.map(h => escapeCsv(r[h.key])).join(','));
+  const headerLine = headers.map(h => escapeCSVCell(h.label)).join(',');
+  const rowLines = rows.map(r => headers.map(h => escapeCSVCell(r[h.key])).join(','));
   const csvContent = '\uFEFF' + [headerLine, ...rowLines].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

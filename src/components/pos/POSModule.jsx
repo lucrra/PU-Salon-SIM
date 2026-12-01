@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { maskPhone } from '../../utils/privacy';
 import {
   ShoppingBag,
   Search,
@@ -31,7 +32,8 @@ export const POSModule = () => {
     setInitialPOSCart,
     getCustomerBirthdayStatus,
     userRole,
-    activeStaffId
+    activeStaffId,
+    privacyMode
   } = useApp();
 
   const [activeCategory, setActiveCategory] = useState('all');
@@ -354,7 +356,9 @@ export const POSModule = () => {
             >
               <option value="">-- Pelanggan Walk-In (Umum) --</option>
               {customers.map(c => (
-                <option key={c.id} value={c.id}>{c.name} ({c.phone}) - {c.tier}</option>
+                <option key={c.id} value={c.id}>
+                  {c.name} ({privacyMode ? maskPhone(c.phone) : c.phone}) - {c.tier}
+                </option>
               ))}
             </select>
           </div>

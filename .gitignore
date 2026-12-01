@@ -4,3 +4,15 @@ dist
 dist-ssr
 *.local
 .agents
+
+# Environment & secrets — jangan pernah commit kredensial
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+secrets/
+.secrets/

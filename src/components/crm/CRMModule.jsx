@@ -15,8 +15,14 @@ import {
   History,
   ShoppingBag,
   Sparkles,
-  Edit2
+  Edit2,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  ShieldAlert,
+  Lock
 } from 'lucide-react';
+import { maskAddress, maskBirthday, maskPhone } from '../../utils/privacy';
 
 export const CRMModule = () => {
   const {
@@ -27,7 +33,10 @@ export const CRMModule = () => {
     appointments,
     getCustomerBirthdayStatus,
     setActiveTab,
-    setInitialPOSCart
+    setInitialPOSCart,
+    privacyMode,
+    setPrivacyMode,
+    canRevealPII
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -115,6 +124,52 @@ export const CRMModule = () => {
 
   return (
     <div className="space-y-6">
+      {/* Kontrol Privasi Data Pelanggan */}
+      <div className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+        privacyMode
+          ? 'bg-emerald-50/80 border-emerald-200'
+          : 'bg-amber-50/90 border-amber-300'
+      }`}>
+        <div className="flex items-start gap-2.5">
+          <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+            privacyMode ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+          }`}>
+            {privacyMode ? <ShieldCheck className="w-4 h-4" /> : <ShieldAlert className="w-4 h-4" />}
+          </span>
+          <div>
+            <div className={`text-xs font-bold ${privacyMode ? 'text-emerald-900' : 'text-amber-900'}`}>
+              Mode Privasi {privacyMode ? 'Aktif' : 'Nonaktif'}
+            </div>
+            <p className={`text-[10px] mt-0.5 ${privacyMode ? 'text-emerald-700' : 'text-amber-800'}`}>
+              {privacyMode
+                ? 'Nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Data tetap tersimpan lokal di perangkat ini.'
+                : 'Data sensitif pelanggan sedang ditampilkan penuh. Aktifkan kembali setelah selesai.'}
+            </p>
+          </div>
+        </div>
+
+        {canRevealPII ? (
+          <button
+            onClick={() => setPrivacyMode(!privacyMode)}
+            className={`shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-bold transition-colors ${
+              privacyMode
+                ? 'bg-charcoal-900 text-ivory-50 hover:bg-charcoal-800'
+                : 'bg-amber-500 text-white hover:bg-amber-600'
+            }`}
+          >
+            {privacyMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            {privacyMode ? 'Tampilkan Data' : 'Sembunyikan Data'}
+          </button>
+        ) : (
+          <span
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/70 border border-emerald-200 text-emerald-800 text-[10px] font-bold"
+            title="Hanya Owner atau Admin yang dapat menampilkan data sensitif"
+          >
+            <Lock className="w-3.5 h-3.5" /> Khusus Owner/Admin
+          </span>
+        )}
+      </div>
+
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-3xl border border-ivory-300/80 shadow-soft flex items-center justify-between">
@@ -232,7 +287,7 @@ export const CRMModule = () => {
                           )}
                         </div>
                         <div className="text-[11px] text-charcoal-500 flex items-center gap-3 mt-0.5">
-                          <span>{c.phone}</span>
+                          <span>{privacyMode ? maskPhone(c.phone) : c.phone}</span>
                           <span>•</span>
                           <span>{c.visitCount} Kunjungan</span>
                         </div>
@@ -272,7 +327,9 @@ export const CRMModule = () => {
                       <span className="px-2 py-0.5 bg-champagne-100 text-champagne-800 text-[10px] font-bold rounded-full">
                         Member {selectedCustomer.tier}
                       </span>
-                      <span className="text-xs text-charcoal-500 font-medium">{selectedCustomer.phone}</span>
+                      <span className="text-xs text-charcoal-500 font-medium">
+                        {privacyMode ? maskPhone(selectedCustomer.phone) : selectedCustomer.phone}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -299,12 +356,20 @@ export const CRMModule = () => {
                 )}
                 <div className="flex items-center gap-2 text-charcoal-600">
                   <MapPin className="w-3.5 h-3.5 text-champagne-600 shrink-0" />
-                  <span>{selectedCustomer.address || 'Alamat belum diisi'}</span>
+                  <span>
+                    {privacyMode
+                      ? maskAddress(selectedCustomer.address)
+                      : (selectedCustomer.address || 'Alamat belum diisi')}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 text-charcoal-600">
                   <Cake className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>
-                    Tanggal Lahir: {selectedCustomer.birthday ? new Date(selectedCustomer.birthday).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'}
+                    Tanggal Lahir: {privacyMode
+                      ? maskBirthday(selectedCustomer.birthday)
+                      : (selectedCustomer.birthday
+                        ? new Date(selectedCustomer.birthday).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+                        : '-')}
                   </span>
                 </div>
                 <div className="p-3 bg-ivory-50 rounded-xl border border-ivory-200 text-charcoal-700 text-[11px]">
