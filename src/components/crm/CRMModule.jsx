@@ -20,9 +20,50 @@ import {
   EyeOff,
   ShieldCheck,
   ShieldAlert,
-  Lock
+  Lock,
+  FileSpreadsheet,
+  RefreshCw,
+  ExternalLink,
+  Download,
+  Settings,
+  Copy,
+  Check,
+  X
 } from 'lucide-react';
-import { maskAddress, maskBirthday, maskPhone } from '../../utils/privacy';
+import { buildCSV, maskAddress, maskBirthday, maskPhone } from '../../utils/privacy';
+
+const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
+  try {
+    var payload = JSON.parse(e.postData.contents);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName('Data Pelanggan') || ss.insertSheet('Data Pelanggan');
+    var headers = [
+      'ID', 'Nama Pelanggan', 'No. HP / WA', 'Alamat', 'Tanggal Lahir',
+      'Tier', 'Jumlah Kunjungan', 'Total Belanja (Rp)', 'Poin Loyalitas',
+      'Kunjungan Terakhir', 'Catatan', 'Terakhir Sinkron'
+    ];
+    sheet.clearContents();
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#F3ECE1');
+    var syncedAt = payload.syncedAt || new Date().toISOString();
+    var rows = (payload.customers || []).map(function(c) {
+      return [
+        c.id, c.name, c.phone, c.address, c.birthday,
+        c.tier, c.visitCount, c.totalSpent, c.loyaltyPoints,
+        c.lastVisit, c.notes, syncedAt
+      ];
+    });
+    if (rows.length > 0) {
+      sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+    }
+    sheet.setFrozenRows(1);
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, count: rows.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 
 export const CRMModule = () => {
   const {
@@ -36,7 +77,12 @@ export const CRMModule = () => {
     setInitialPOSCart,
     privacyMode,
     setPrivacyMode,
-    canRevealPII
+    canRevealPII,
+    sheetsConfig,
+    updateSheetsConfig,
+    sheetsSyncing,
+    syncCustomersToSheets,
+    showToast
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,6 +108,88 @@ export const CRMModule = () => {
     tier: 'Standard',
     notes: ''
   });
+
+  // Google Sheets Modal State
+  const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
+  const [sheetsForm, setSheetsForm] = useState({
+    sheetUrl: sheetsConfig?.sheetUrl || '',
+    webhookUrl: sheetsConfig?.webhookUrl || '',
+    autoSync: sheetsConfig?.autoSync ?? true
+  });
+  const [copiedScript, setCopiedScript] = useState(false);
+
+  const openSheetsModal = () => {
+    setSheetsForm({
+      sheetUrl: sheetsConfig?.sheetUrl || '',
+      webhookUrl: sheetsConfig?.webhookUrl || '',
+      autoSync: sheetsConfig?.autoSync ?? true
+    });
+    setIsSheetsModalOpen(true);
+  };
+
+  const handleSaveSheetsConfig = async (e) => {
+    e.preventDefault();
+    const cleanedSheetUrl = sheetsForm.sheetUrl.trim();
+    const cleanedWebhookUrl = sheetsForm.webhookUrl.trim();
+    updateSheetsConfig({
+      sheetUrl: cleanedSheetUrl,
+      webhookUrl: cleanedWebhookUrl,
+      autoSync: sheetsForm.autoSync
+    });
+    setIsSheetsModalOpen(false);
+    if (cleanedWebhookUrl) {
+      await syncCustomersToSheets();
+    } else {
+      showToast('success', 'Pengaturan Disimpan', 'Link Google Spreadsheet telah disimpan.');
+    }
+  };
+
+  const handleCopyScript = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
+      setCopiedScript(true);
+      showToast('success', 'Kode Disalin', 'Tempelkan kode di menu Ekstensi > Apps Script pada Google Sheets.');
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {
+      showToast('error', 'Gagal Menyalin', 'Silakan salin kode secara manual dari kotak di bawah.');
+    }
+  };
+
+  const exportCustomersToCSV = () => {
+    if (!canRevealPII) {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat mengekspor data pelanggan.');
+      return;
+    }
+    const headers = [
+      'ID', 'Nama Pelanggan', 'No. HP / WA', 'Alamat', 'Tanggal Lahir',
+      'Tier', 'Jumlah Kunjungan', 'Total Belanja (Rp)', 'Poin Loyalitas',
+      'Kunjungan Terakhir', 'Catatan'
+    ];
+    const rows = customers.map(c => [
+      c.id,
+      c.name,
+      c.phone || '',
+      c.address || '',
+      c.birthday || '',
+      c.tier || 'Standard',
+      c.visitCount || 0,
+      c.totalSpent || 0,
+      getCustomerPoints(c),
+      c.lastVisit || '',
+      c.notes || ''
+    ]);
+    const blob = new Blob([buildCSV(headers, rows)], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const todayStr = new Date().toISOString().slice(0, 10);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `Data_Pelanggan_PU_Salon_${todayStr}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('success', 'Spreadsheet CSV Diunduh', `${customers.length} data pelanggan siap dibuka di Excel / Google Sheets.`);
+  };
 
   // Filtered Customers
   const filteredCustomers = customers.filter(c => {
@@ -169,6 +297,80 @@ export const CRMModule = () => {
           </span>
         )}
       </div>
+
+      {/* Integrasi Google Sheets & Export Spreadsheet */}
+      {canRevealPII && (
+        <div className="bg-white rounded-2xl border border-ivory-300/80 shadow-soft px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-5 h-5" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold text-charcoal-900">Koneksi Google Sheets Pelanggan</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  sheetsConfig?.webhookUrl
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {sheetsConfig?.webhookUrl ? 'Terhubung' : 'Belum Disambungkan'}
+                </span>
+              </div>
+              <p className="text-[11px] text-charcoal-500 mt-0.5">
+                {sheetsConfig?.lastSyncedAt
+                  ? `Terakhir sinkron: ${new Date(sheetsConfig.lastSyncedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}${sheetsConfig?.autoSync ? ' · Auto-sync aktif' : ''}`
+                  : 'Sambungkan ke Google Sheets agar data pelanggan bisa dibuka & dipantau kapan saja dari HP atau laptop.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {sheetsConfig?.sheetUrl ? (
+              <a
+                href={sheetsConfig.sheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Buka Spreadsheet
+              </a>
+            ) : (
+              <button
+                onClick={openSheetsModal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Hubungkan Google Sheets
+              </button>
+            )}
+
+            {sheetsConfig?.webhookUrl && (
+              <button
+                onClick={() => syncCustomersToSheets()}
+                disabled={sheetsSyncing}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-champagne-100 hover:bg-champagne-200 text-champagne-900 text-[11px] font-bold transition-colors disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${sheetsSyncing ? 'animate-spin' : ''}`} />
+                {sheetsSyncing ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
+              </button>
+            )}
+
+            <button
+              onClick={exportCustomersToCSV}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ivory-100 hover:bg-ivory-200 border border-ivory-300 text-charcoal-800 text-[11px] font-bold transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" /> Export CSV/Excel
+            </button>
+
+            <button
+              onClick={openSheetsModal}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ivory-100 hover:bg-ivory-200 border border-ivory-300 text-charcoal-700 text-[11px] font-bold transition-colors"
+              title="Atur koneksi Google Sheets"
+            >
+              <Settings className="w-3.5 h-3.5" /> Atur
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -591,6 +793,112 @@ export const CRMModule = () => {
                   className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
                 >
                   {editingId ? 'Simpan Perubahan' : 'Tambah Pelanggan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Google Sheets Setup Modal */}
+      {isSheetsModalOpen && (
+        <div className="fixed inset-0 bg-charcoal-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-ivory-200 max-h-[90vh] overflow-y-auto space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-ivory-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="font-serif font-bold text-lg text-charcoal-900">Hubungkan ke Google Sheets</h3>
+                  <p className="text-[11px] text-charcoal-500">Sinkronisasi otomatis data pelanggan agar bisa dibuka kapan saja.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSheetsModalOpen(false)}
+                className="p-1.5 rounded-xl text-charcoal-400 hover:text-charcoal-700 hover:bg-ivory-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSheetsConfig} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">
+                  1. Link Google Spreadsheet <span className="font-normal text-charcoal-400">(untuk tombol Buka Spreadsheet)</span>
+                </label>
+                <input
+                  type="url"
+                  value={sheetsForm.sheetUrl}
+                  onChange={(e) => setSheetsForm(prev => ({ ...prev, sheetUrl: e.target.value }))}
+                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">
+                  2. URL Web App Google Apps Script <span className="font-normal text-charcoal-400">(untuk sinkronisasi otomatis)</span>
+                </label>
+                <input
+                  type="url"
+                  value={sheetsForm.webhookUrl}
+                  onChange={(e) => setSheetsForm(prev => ({ ...prev, webhookUrl: e.target.value }))}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-ivory-100/70 border border-ivory-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sheetsForm.autoSync}
+                  onChange={(e) => setSheetsForm(prev => ({ ...prev, autoSync: e.target.checked }))}
+                  className="rounded border-ivory-400 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="font-semibold text-charcoal-800">
+                  Auto-sinkronkan setiap kali ada pelanggan baru, edit data, atau transaksi kasir
+                </span>
+              </label>
+
+              {/* Panduan Setup Singkat */}
+              <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-900">Cara Pasang di Google Sheets (1 Menit):</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyScript}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors"
+                  >
+                    {copiedScript ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedScript ? 'Tersalin!' : 'Salin Kode Apps Script'}
+                  </button>
+                </div>
+                <ol className="list-decimal list-inside space-y-1 text-[11px] text-emerald-900/90 leading-relaxed">
+                  <li>Buat Google Sheet baru di <b>sheets.google.com</b>, lalu salin link-nya ke kolom 1 di atas.</li>
+                  <li>Di Google Sheet, klik menu <b>Ekstensi &gt; Apps Script</b>, hapus kode lama, lalu tempel kode di bawah ini.</li>
+                  <li>Klik <b>Terapkan (Deploy) &gt; Deployment baru &gt; Aplikasi web</b>.</li>
+                  <li>Pilih <b>Yang memiliki akses: Siapa saja (Anyone)</b>, klik <b>Terapkan</b>, lalu salin URL Web App-nya ke kolom 2.</li>
+                </ol>
+                <pre className="p-2.5 rounded-xl bg-charcoal-900 text-emerald-200 text-[10px] overflow-x-auto max-h-36 leading-relaxed">
+                  {APPS_SCRIPT_TEMPLATE}
+                </pre>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
+                <button
+                  type="button"
+                  onClick={() => setIsSheetsModalOpen(false)}
+                  className="px-4 py-2 font-semibold text-charcoal-500"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl"
+                >
+                  Simpan &amp; Sinkronkan
                 </button>
               </div>
             </form>

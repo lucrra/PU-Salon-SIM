@@ -105,6 +105,15 @@ export const AppProvider = ({ children }) => {
   // Active receipt modal
   const [activeReceipt, setActiveReceipt] = useState(null);
 
+  // Google Sheets sync config (disimpan lokal di perangkat)
+  const [sheetsConfig, setSheetsConfig] = useState(() => loadState('sheets_config', {
+    sheetUrl: '',
+    webhookUrl: '',
+    autoSync: true,
+    lastSyncedAt: null
+  }));
+  const [sheetsSyncing, setSheetsSyncing] = useState(false);
+
   // Cloudflare D1 sync state
   const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
   const dbHydratedRef = useRef(false);
@@ -259,6 +268,7 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   // Sync to localStorage (offline-first) & Cloudflare D1 (saat terautentikasi)
+  useEffect(() => { localStorage.setItem('pu_salon_sheets_config', JSON.stringify(sheetsConfig)); }, [sheetsConfig]);
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
   useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
@@ -940,7 +950,7 @@ export const AppProvider = ({ children }) => {
 
     // 4. Update Customer History, Loyalty Points & Auto Tier in CRM
     if (customerId) {
-      setCustomers(prev => prev.map(c => {
+      const nextCustomers = customers.map(c => {
         if (c.id !== customerId) return c;
         const nextSpent = (c.totalSpent || 0) + total;
         const currentTier = c.tier || 'Standard';
@@ -954,7 +964,11 @@ export const AppProvider = ({ children }) => {
           lastTransactionId: newTransaction.id,
           lastInvoiceNo: invoiceNo
         };
-      }));
+      });
+      setCustomers(nextCustomers);
+      if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
+        syncCustomersToSheets(nextCustomers, { silent: true });
+      }
     }
 
     // 5. If linked to an appointment, mark it as completed
@@ -1468,7 +1482,78 @@ export const AppProvider = ({ children }) => {
     showToast('success', 'Jurnal Ditambahkan', `${record.type === 'income' ? 'Pemasukan' : 'Pengeluaran'} senilai Rp ${Number(record.amount).toLocaleString('id-ID')} telah dicatat.`);
   };
 
-  // 7. Customer CRUD & Birthday Promos
+  // 7. Customer CRUD, Birthday Promos & Google Sheets Sync
+  const updateSheetsConfig = (updates) => {
+    setSheetsConfig(prev => ({ ...prev, ...updates }));
+  };
+
+  const syncCustomersToSheets = async (customersList = null, { silent = false } = {}) => {
+    if (!canRevealPII) {
+      if (!silent) {
+        showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat menyinkronkan data pelanggan.');
+      }
+      return { success: false };
+    }
+
+    const webhookUrl = String(sheetsConfig?.webhookUrl || '').trim();
+    if (!webhookUrl) {
+      if (!silent) {
+        showToast('error', 'URL Apps Script Kosong', 'Silakan masukkan URL Web App Google Apps Script terlebih dahulu.');
+      }
+      return { success: false };
+    }
+
+    if (!/^https:\/\/script\.google(?:usercontent)?\.com\//.test(webhookUrl)) {
+      if (!silent) {
+        showToast('error', 'URL Tidak Valid', 'URL Web App harus diawali https://script.google.com/ atau https://script.googleusercontent.com/.');
+      }
+      return { success: false };
+    }
+
+    const sourceList = Array.isArray(customersList) ? customersList : customers;
+    const payload = sourceList.map(c => ({
+      id: c.id,
+      name: c.name || '',
+      phone: c.phone || '',
+      address: c.address || '',
+      birthday: c.birthday || '',
+      tier: c.tier || 'Standard',
+      visitCount: Number(c.visitCount) || 0,
+      totalSpent: Number(c.totalSpent) || 0,
+      loyaltyPoints: getCustomerPoints(c),
+      lastVisit: c.lastVisit || '',
+      notes: c.notes || ''
+    }));
+
+    setSheetsSyncing(true);
+    try {
+      await fetch(webhookUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'sync_customers',
+          salonName: SALON_PROFILE.name,
+          syncedAt: new Date().toISOString(),
+          customers: payload
+        })
+      });
+      const syncedAt = new Date().toISOString();
+      setSheetsConfig(prev => ({ ...prev, lastSyncedAt: syncedAt }));
+      if (!silent) {
+        showToast('success', 'Tersinkron ke Google Sheets', `${payload.length} data pelanggan dikirim ke spreadsheet.`);
+      }
+      return { success: true, syncedAt };
+    } catch (err) {
+      if (!silent) {
+        showToast('error', 'Gagal Sinkronisasi', 'Pastikan koneksi internet aktif dan URL Web App Google Apps Script sudah benar.');
+      }
+      return { success: false, error: err?.message };
+    } finally {
+      setSheetsSyncing(false);
+    }
+  };
+
   const addCustomer = (customerData) => {
     const newCust = {
       ...customerData,
@@ -1481,14 +1566,22 @@ export const AppProvider = ({ children }) => {
       lastTransactionId: null,
       lastInvoiceNo: null
     };
-    setCustomers(prev => [newCust, ...prev]);
+    const nextCustomers = [newCust, ...customers];
+    setCustomers(nextCustomers);
     showToast('success', 'Pelanggan Baru', `Data ${newCust.name} berhasil disimpan.`);
+    if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
+      syncCustomersToSheets(nextCustomers, { silent: true });
+    }
     return newCust;
   };
 
   const updateCustomer = (id, updatedData) => {
-    setCustomers(prev => prev.map(c => c.id === id ? { ...c, ...updatedData } : c));
+    const nextCustomers = customers.map(c => c.id === id ? { ...c, ...updatedData } : c);
+    setCustomers(nextCustomers);
     showToast('info', 'Data Pelanggan Diperbarui', 'Perubahan berhasil disimpan.');
+    if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
+      syncCustomersToSheets(nextCustomers, { silent: true });
+    }
   };
 
   // Helper: check if a customer has birthday today or this month
@@ -1585,7 +1678,11 @@ export const AppProvider = ({ children }) => {
         addFinancialRecord,
         addCustomer,
         updateCustomer,
-        getCustomerBirthdayStatus
+        getCustomerBirthdayStatus,
+        sheetsConfig,
+        updateSheetsConfig,
+        sheetsSyncing,
+        syncCustomersToSheets
       }}
     >
       {children}
