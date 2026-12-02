@@ -10,10 +10,10 @@
 
   body {
     background:
-      radial-gradient(1200px 600px at 8% -10%, rgba(236, 76, 135, 0.10), transparent 60%),
-      radial-gradient(1000px 600px at 100% 0%, rgba(79, 140, 255, 0.10), transparent 55%),
-      radial-gradient(900px 700px at 50% 120%, rgba(139, 92, 246, 0.10), transparent 60%),
-      #FFF7FA;
+      radial-gradient(1200px 600px at 8% -10%, rgba(222, 77, 133, 0.12), transparent 60%),
+      radial-gradient(1000px 600px at 100% 0%, rgba(46, 150, 96, 0.13), transparent 55%),
+      radial-gradient(900px 700px at 50% 120%, rgba(127, 209, 162, 0.16), transparent 60%),
+      #F5FAF6;
     background-attachment: fixed;
   }
 
@@ -23,35 +23,35 @@
   }
 
   ::selection {
-    background: #FECDDF;
-    color: #6E1438;
+    background: #FFC6DC;
+    color: #621334;
   }
 }
 
 @layer components {
   /* Elevated surface used across modules */
   .surface {
-    @apply bg-white/90 backdrop-blur-sm border border-ivory-300/80 rounded-3xl shadow-card;
+    @apply bg-white/95 backdrop-blur-sm border border-ivory-300/90 rounded-3xl shadow-card;
   }
 
   .surface-flat {
-    @apply bg-white/85 border border-ivory-300/70 rounded-2xl;
+    @apply bg-white/90 border border-ivory-300/80 rounded-2xl;
   }
 
   .gradient-text {
-    @apply bg-gradient-to-r from-champagne-600 via-gold-500 to-blue-500 bg-clip-text text-transparent;
+    @apply bg-gradient-to-r from-champagne-700 via-champagne-500 to-gold-600 bg-clip-text text-transparent;
   }
 
   .btn-brand {
     @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold text-white
-           bg-gradient-to-r from-champagne-500 via-gold-500 to-blue-500 shadow-glow-pink
-           hover:shadow-glow-violet transition-all duration-300 active:scale-[.97];
+           bg-gradient-to-r from-champagne-600 via-champagne-500 to-gold-600 shadow-glow-pink
+           hover:shadow-glow-green transition-all duration-300 active:scale-[.97];
   }
 
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold
-           text-charcoal-700 bg-white/80 border border-ivory-300 hover:border-champagne-300
-           hover:text-champagne-700 transition-all duration-200 active:scale-[.97];
+           text-charcoal-700 bg-white/85 border border-ivory-300 hover:border-gold-400
+           hover:text-gold-700 transition-all duration-200 active:scale-[.97];
   }
 
   .chip {
@@ -59,13 +59,13 @@
   }
 
   .nav-pill-active {
-    background: linear-gradient(90deg, rgba(236,76,135,.14), rgba(139,92,246,.14) 60%, rgba(79,140,255,.12));
-    @apply text-champagne-800 border border-champagne-200/70 shadow-sm;
+    background: linear-gradient(90deg, rgba(222,77,133,.14), rgba(46,150,96,.14));
+    @apply text-charcoal-900 border border-champagne-300/70 shadow-sm;
   }
 
   .scroll-thin {
     scrollbar-width: thin;
-    scrollbar-color: #E9D2E2 transparent;
+    scrollbar-color: #B5CEBC transparent;
   }
 }
 
@@ -78,11 +78,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #E9D2E2;
+  background: #B5CEBC;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #FBA7C6;
+  background: #F99CC0;
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }

@@ -444,7 +444,7 @@ export const CRMModule = () => {
 
             <button
               onClick={openAddModal}
-              className="px-3.5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-xs rounded-xl shadow-gold flex items-center justify-center gap-1.5 transition-all"
+              className="px-3.5 py-2 bg-champagne-600 hover:bg-champagne-500 text-white font-bold text-xs rounded-xl shadow-glow-pink flex items-center justify-center gap-1.5 transition-all"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Tambah Pelanggan</span>
@@ -523,7 +523,7 @@ export const CRMModule = () => {
               {/* Profile Card Header */}
               <div className="flex items-start justify-between pb-4 border-b border-ivory-200">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-champagne-600 to-gold-400 text-charcoal-900 font-serif font-bold text-lg flex items-center justify-center shadow-gold">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-champagne-600 to-gold-500 text-white font-serif font-bold text-lg flex items-center justify-center shadow-glow-pink">
                     {selectedCustomer.name.slice(0, 2).toUpperCase()}
                   </div>
                   <div>
@@ -802,7 +802,7 @@ export const CRMModule = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
+                  className="px-5 py-2 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-glow-pink"
                 >
                   {editingId ? 'Simpan Perubahan' : 'Tambah Pelanggan'}
                 </button>

@@ -43,16 +43,16 @@ const iconFor = (id) => {
 };
 
 const accents = [
-  'from-champagne-500 to-gold-500',
-  'from-gold-500 to-blue-500',
-  'from-blue-500 to-violet-500',
-  'from-charcoal-700 to-gold-500',
-  'from-champagne-500 to-violet-500',
-  'from-gold-400 to-champagne-500',
-  'from-blue-400 to-champagne-500',
-  'from-violet-500 to-blue-400',
-  'from-champagne-400 to-blue-400',
+  'from-champagne-600 to-champagne-400',
+  'from-gold-600 to-gold-400',
+  'from-champagne-600 to-gold-500',
+  'from-charcoal-800 to-gold-600',
+  'from-champagne-500 to-pink-400',
+  'from-emerald-600 to-gold-400',
   'from-gold-500 to-champagne-500',
+  'from-emerald-700 to-emerald-500',
+  'from-champagne-500 to-gold-500',
+  'from-gold-600 to-champagne-500',
 ];
 
 export const PriceListModule = () => {
@@ -103,7 +103,7 @@ export const PriceListModule = () => {
       <section className="relative overflow-hidden rounded-[2rem] shadow-luxury">
         <img src={HERO_IMAGE} alt="PU Salon Studio" className="absolute inset-0 w-full h-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-r from-charcoal-950/90 via-charcoal-900/75 to-champagne-800/40" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_85%_20%,rgba(236,76,135,.35),transparent_45%),radial-gradient(circle_at_15%_90%,rgba(79,140,255,.3),transparent_45%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_85%_20%,rgba(222,77,133,.35),transparent_45%),radial-gradient(circle_at_15%_90%,rgba(46,150,96,.32),transparent_45%)]" />
 
         <div className="relative z-10 p-8 md:p-11 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-xl space-y-3 text-white">
@@ -148,7 +148,7 @@ export const PriceListModule = () => {
             onClick={() => setActive('all')}
             className={`shrink-0 px-4 py-2 rounded-2xl text-xs font-bold transition-all ${
               active === 'all'
-                ? 'bg-gradient-to-r from-champagne-500 to-gold-500 text-white shadow-glow-pink'
+                ? 'bg-gradient-to-r from-champagne-600 to-gold-600 text-white shadow-glow-pink'
                 : 'bg-white/80 border border-ivory-300 text-charcoal-600 hover:border-champagne-300'
             }`}
           >
@@ -160,7 +160,7 @@ export const PriceListModule = () => {
               onClick={() => setActive(c.id)}
               className={`shrink-0 px-4 py-2 rounded-2xl text-xs font-bold transition-all ${
                 active === c.id
-                  ? 'bg-gradient-to-r from-champagne-500 to-gold-500 text-white shadow-glow-pink'
+                  ? 'bg-gradient-to-r from-champagne-600 to-gold-600 text-white shadow-glow-pink'
                   : 'bg-white/80 border border-ivory-300 text-charcoal-600 hover:border-champagne-300'
               }`}
             >

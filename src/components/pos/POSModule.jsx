@@ -335,7 +335,7 @@ export const POSModule = () => {
               <div>
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                    item.type === 'service' ? 'bg-purple-100 text-purple-800' : 'bg-emerald-100 text-emerald-800'
+                    item.type === 'service' ? 'bg-champagne-100 text-champagne-800' : 'bg-emerald-100 text-emerald-800'
                   }`}>
                     {item.type === 'service' ? 'Layanan Salon' : 'Produk Ritel'}
                   </span>
@@ -360,7 +360,7 @@ export const POSModule = () => {
                 <span className="text-xs font-bold text-champagne-800">
                   Rp {item.price.toLocaleString('id-ID')}
                 </span>
-                <span className="w-6 h-6 rounded-lg bg-champagne-500 text-charcoal-900 group-hover:bg-champagne-400 flex items-center justify-center shadow-sm">
+                <span className="w-6 h-6 rounded-lg bg-champagne-600 text-white group-hover:bg-champagne-500 flex items-center justify-center shadow-sm">
                   <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 </span>
               </div>
@@ -538,11 +538,11 @@ export const POSModule = () => {
               onClick={() => setPaymentMethod('qris')}
               className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                 paymentMethod === 'qris'
-                  ? 'bg-purple-900 text-ivory-50 border-purple-900 shadow-sm'
+                  ? 'bg-champagne-700 text-white border-champagne-700 shadow-sm'
                   : 'bg-ivory-100 text-charcoal-700 border-ivory-300 hover:bg-ivory-200'
               }`}
             >
-              <QrCode className="w-4 h-4 text-purple-400" />
+              <QrCode className={`w-4 h-4 ${paymentMethod === 'qris' ? 'text-champagne-200' : 'text-champagne-600'}`} />
               <span>QRIS Instan</span>
             </button>
           </div>
@@ -600,7 +600,7 @@ export const POSModule = () => {
             className={`w-full py-3 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 shadow-luxury transition-all active:scale-[0.99] ${
               cart.length === 0
                 ? 'bg-ivory-300 text-charcoal-400 cursor-not-allowed'
-                : 'bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 shadow-gold'
+                : 'bg-champagne-600 hover:bg-champagne-500 text-white shadow-glow-pink'
             }`}
           >
             <Receipt className="w-4 h-4" />

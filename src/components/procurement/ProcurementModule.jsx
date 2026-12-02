@@ -134,10 +134,10 @@ export const ProcurementModule = () => {
         <div className="bg-white p-5 rounded-3xl border border-ivory-300/80 shadow-soft flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-charcoal-400 uppercase tracking-wider">Pemasok Resmi Terdaftar</div>
-            <div className="text-2xl font-serif font-bold text-purple-700 mt-1">{suppliers.length} Supplier</div>
+            <div className="text-2xl font-serif font-bold text-gold-700 mt-1">{suppliers.length} Supplier</div>
             <div className="text-[11px] text-charcoal-500 font-medium">Distributor perlengkapan salon & barbershop</div>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-gold-100 text-gold-700 flex items-center justify-center">
             <Boxes className="w-6 h-6 stroke-[2]" />
           </div>
         </div>
@@ -161,14 +161,14 @@ export const ProcurementModule = () => {
               activeTabSub === 'suppliers' ? 'bg-white text-charcoal-900 shadow-sm' : 'text-charcoal-600 hover:text-charcoal-900'
             }`}
           >
-            <Truck className="w-4 h-4 text-purple-600" />
+            <Truck className="w-4 h-4 text-gold-600" />
             <span>Direktori Supplier</span>
           </button>
         </div>
 
         <button
           onClick={() => setIsPOModalOpen(true)}
-          className="px-4 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-xs rounded-xl shadow-gold flex items-center justify-center gap-1.5 transition-all"
+          className="px-4 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold text-xs rounded-xl shadow-glow-pink flex items-center justify-center gap-1.5 transition-all"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>Buat Purchase Order Baru</span>
@@ -254,7 +254,7 @@ export const ProcurementModule = () => {
           {suppliers.map(sup => (
             <div key={sup.id} className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-5 space-y-3">
               <div className="flex items-center gap-3 pb-3 border-b border-ivory-200">
-                <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-800 font-bold flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-gold-100 text-gold-800 font-bold flex items-center justify-center">
                   <Truck className="w-5 h-5" />
                 </div>
                 <div>
@@ -395,7 +395,7 @@ export const ProcurementModule = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
+                  className="px-5 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-glow-pink"
                 >
                   Terbitkan Purchase Order
                 </button>

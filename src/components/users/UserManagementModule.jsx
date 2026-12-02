@@ -601,7 +601,7 @@ export const UserManagementModule = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
+                  className="px-5 py-2 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-glow-pink"
                 >
                   Simpan Perubahan
                 </button>

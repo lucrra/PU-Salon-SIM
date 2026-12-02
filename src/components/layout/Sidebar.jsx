@@ -186,7 +186,7 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
           })}
 
           {/* Mini promo */}
-          <div className="rounded-2xl p-4 bg-gradient-to-br from-champagne-500 via-gold-500 to-blue-500 text-white relative overflow-hidden">
+          <div className="rounded-2xl p-4 bg-gradient-to-br from-champagne-600 via-champagne-500 to-gold-600 text-white relative overflow-hidden">
             <div className="absolute -right-6 -bottom-8 w-24 h-24 rounded-full bg-white/15 blur-xl" />
             <Sparkles className="w-4 h-4 mb-2 text-white/90" />
             <div className="text-xs font-bold leading-snug">Buku Menu & Price List</div>

@@ -98,7 +98,7 @@ const KpiCard = ({ label, value, hint, icon: Icon, tone }) => {
     rose: 'bg-rose-100 text-rose-700',
     amber: 'bg-amber-100 text-amber-700',
     emerald: 'bg-emerald-100 text-emerald-700',
-    purple: 'bg-purple-100 text-purple-700',
+    purple: 'bg-champagne-100 text-champagne-700',
     blue: 'bg-blue-100 text-blue-700'
   };
   return (
@@ -545,7 +545,7 @@ export const SCMModule = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setPrModalOpen(true)}
-            className="px-4 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-xs rounded-xl shadow-gold flex items-center gap-1.5 transition-all"
+            className="px-4 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold text-xs rounded-xl shadow-gold flex items-center gap-1.5 transition-all"
           >
             <Send className="w-4 h-4 stroke-[2.5]" />
             <span>Ajukan PR</span>
@@ -765,7 +765,7 @@ export const SCMModule = () => {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setSupplierModalOpen(true)}
-                className="px-4 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-xs rounded-xl shadow-gold flex items-center justify-center gap-1.5"
+                className="px-4 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold text-xs rounded-xl shadow-gold flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Tambah Pemasok</span>
@@ -779,7 +779,7 @@ export const SCMModule = () => {
                 <div>
                   <div className="flex items-start justify-between gap-2 pb-3 border-b border-ivory-200">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-800 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-champagne-100 text-champagne-800 flex items-center justify-center shrink-0">
                         <Building2 className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
@@ -892,7 +892,7 @@ export const SCMModule = () => {
               </div>
               <button
                 onClick={() => setPrModalOpen(true)}
-                className="px-3.5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-xs rounded-xl shadow-gold flex items-center gap-1.5"
+                className="px-3.5 py-2 bg-champagne-600 hover:bg-champagne-500 text-white font-bold text-xs rounded-xl shadow-gold flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Ajukan PR Baru
               </button>
@@ -1145,7 +1145,7 @@ export const SCMModule = () => {
             </div>
             <button
               onClick={() => setWarehouseModalOpen(true)}
-              className="px-3.5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-xs rounded-xl shadow-gold flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-champagne-600 hover:bg-champagne-500 text-white font-bold text-xs rounded-xl shadow-gold flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Tambah Gudang Baru
             </button>
@@ -1654,7 +1654,7 @@ export const SCMModule = () => {
 
             <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
               <button type="button" onClick={() => setSupplierModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">Batal</button>
-              <button type="submit" className="px-5 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold">Simpan Pemasok</button>
+              <button type="submit" className="px-5 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-gold">Simpan Pemasok</button>
             </div>
           </form>
         </Modal>
@@ -1931,7 +1931,7 @@ export const SCMModule = () => {
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
               <button type="button" onClick={() => setWarehouseModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">Batal</button>
-              <button type="submit" className="px-5 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold">Daftarkan Gudang</button>
+              <button type="submit" className="px-5 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-gold">Daftarkan Gudang</button>
             </div>
           </form>
         </Modal>
@@ -2066,7 +2066,7 @@ export const SCMModule = () => {
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setPrModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">Batal</button>
-                <button type="submit" className="px-5 py-2.5 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold">Ajukan PR</button>
+                <button type="submit" className="px-5 py-2.5 bg-champagne-600 hover:bg-champagne-500 text-white font-bold rounded-xl shadow-gold">Ajukan PR</button>
               </div>
             </div>
           </form>

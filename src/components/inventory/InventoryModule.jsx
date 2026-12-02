@@ -210,7 +210,7 @@ export const InventoryModule = () => {
             <div className="text-lg font-serif font-bold text-charcoal-900 mt-1">FIFO (First In First Out)</div>
             <div className="text-[11px] text-champagne-800 font-bold">Stok terlama dipakai/dijual duluan</div>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-champagne-100 text-champagne-700 flex items-center justify-center">
             <Layers className="w-6 h-6 stroke-[2]" />
           </div>
         </div>
@@ -235,7 +235,7 @@ export const InventoryModule = () => {
               activeTabSub === 'batches' ? 'bg-white text-charcoal-900 shadow-sm' : 'text-charcoal-600 hover:text-charcoal-900'
             }`}
           >
-            <Layers className="w-4 h-4 text-purple-600" />
+            <Layers className="w-4 h-4 text-champagne-600" />
             <span>Antrean Batch FIFO</span>
           </button>
           <button
@@ -314,7 +314,7 @@ export const InventoryModule = () => {
                       </td>
                       <td className="py-3 px-4">
                         <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                          prod.type === 'retail' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'
+                          prod.type === 'retail' ? 'bg-emerald-100 text-emerald-800' : 'bg-champagne-100 text-champagne-800'
                         }`}>
                           {prod.type === 'retail' ? 'Ritel Konsumen' : 'Bahan Treatment'}
                         </span>
@@ -429,7 +429,7 @@ export const InventoryModule = () => {
                         {isExhausted ? (
                           <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-gray-200 text-gray-700">Habis</span>
                         ) : idx === 0 ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold bg-purple-100 text-purple-800 animate-pulse">
+                          <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold bg-champagne-100 text-champagne-800 animate-pulse">
                             Prioritas Keluar (FIFO #1)
                           </span>
                         ) : (
