@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { maskPhone } from '../../utils/privacy';
+import { buildBookingReminderMessage, openWhatsApp } from '../../utils/whatsapp';
 import {
   CalendarDays,
   Plus,
@@ -15,7 +16,8 @@ import {
   Search,
   AlertCircle,
   Calendar,
-  List
+  List,
+  MessageCircle
 } from 'lucide-react';
 
 export const BookingModule = () => {
@@ -27,6 +29,7 @@ export const BookingModule = () => {
     staff,
     services,
     customers,
+    salonProfile,
     checkStaffAvailability,
     checkOperatingHours,
     userRole,
@@ -310,6 +313,15 @@ export const BookingModule = () => {
                                 className="flex-1 py-1 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold text-[10px] rounded-lg transition-colors flex items-center justify-center gap-1"
                               >
                                 <ShoppingBag className="w-2.5 h-2.5" /> Ke POS
+                              </button>
+                            )}
+                            {apt.status !== 'completed' && apt.status !== 'cancelled' && (
+                              <button
+                                onClick={() => openWhatsApp(apt.customerPhone, buildBookingReminderMessage(apt, salonProfile))}
+                                className="p-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg transition-colors shrink-0"
+                                title="Kirim Pengingat Jadwal via WhatsApp"
+                              >
+                                <MessageCircle className="w-3 h-3" />
                               </button>
                             )}
                           </div>

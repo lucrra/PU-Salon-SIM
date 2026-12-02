@@ -1,9 +1,10 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { Printer, X, CheckCircle, Share2, Sparkles, Scissors } from 'lucide-react';
+import { buildReceiptMessage, openWhatsApp } from '../../utils/whatsapp';
 
 export const ReceiptModal = () => {
-  const { activeReceipt, setActiveReceipt, salonProfile } = useApp();
+  const { activeReceipt, setActiveReceipt, salonProfile, customers, showToast } = useApp();
 
   if (!activeReceipt) return null;
 
@@ -12,22 +13,15 @@ export const ReceiptModal = () => {
   };
 
   const copyWhatsAppText = () => {
-    const text = `*PU SALON & BARBERSHOP*\n` +
-      `No. Nota: ${activeReceipt.invoiceNo}\n` +
-      `Tanggal: ${new Date(activeReceipt.date).toLocaleString('id-ID')}\n` +
-      `Pelanggan: ${activeReceipt.customerName}\n` +
-      `Stylist: ${activeReceipt.staffName}\n\n` +
-      `*RINCIAN ITEM:*\n` +
-      activeReceipt.items.map(i => `- ${i.name} (${i.qty}x) = Rp ${i.subtotal.toLocaleString('id-ID')}`).join('\n') +
-      `\n\nSubtotal: Rp ${activeReceipt.subtotal.toLocaleString('id-ID')}\n` +
-      (activeReceipt.discount > 0 ? `Diskon (${activeReceipt.discountReason}): -Rp ${activeReceipt.discount.toLocaleString('id-ID')}\n` : '') +
-      `*TOTAL: Rp ${activeReceipt.total.toLocaleString('id-ID')}*\n` +
-      `Metode Bayar: ${activeReceipt.paymentMethod.toUpperCase()} (LUNAS)\n` +
-      (activeReceipt.customerId ? `Poin CRM: +${activeReceipt.pointsEarned || 0} poin${activeReceipt.tierUpgraded ? ` (Naik ke ${activeReceipt.tierAfter})` : ''}\n` : '') +
-      `\nTerima kasih atas kunjungan Anda di PU Salon & Barbershop!`;
-
-    navigator.clipboard.writeText(text);
-    alert('Teks nota pembayaran telah disalin ke clipboard! Siap dikirim ke WhatsApp pelanggan.');
+    const text = buildReceiptMessage(activeReceipt, salonProfile);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    const cust = activeReceipt.customerId
+      ? customers.find(c => c.id === activeReceipt.customerId)
+      : null;
+    openWhatsApp(cust?.phone || '', text);
+    showToast('success', 'WhatsApp Dibuka', 'Nota pembayaran siap dikirim dan juga disalin ke clipboard.');
   };
 
   return (

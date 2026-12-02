@@ -114,6 +114,11 @@ export const AppProvider = ({ children }) => {
   }));
   const [sheetsSyncing, setSheetsSyncing] = useState(false);
 
+  // Payroll & Shift Kasir state (disimpan lokal di perangkat)
+  const [payrollRecords, setPayrollRecords] = useState(() => loadState('payroll_records', []));
+  const [currentShift, setCurrentShift] = useState(() => loadState('current_shift', null));
+  const [shiftRecords, setShiftRecords] = useState(() => loadState('shift_records', []));
+
   // Cloudflare D1 sync state
   const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
   const dbHydratedRef = useRef(false);
@@ -269,6 +274,9 @@ export const AppProvider = ({ children }) => {
 
   // Sync to localStorage (offline-first) & Cloudflare D1 (saat terautentikasi)
   useEffect(() => { localStorage.setItem('pu_salon_sheets_config', JSON.stringify(sheetsConfig)); }, [sheetsConfig]);
+  useEffect(() => { localStorage.setItem('pu_salon_payroll_records', JSON.stringify(payrollRecords)); }, [payrollRecords]);
+  useEffect(() => { localStorage.setItem('pu_salon_current_shift', JSON.stringify(currentShift)); }, [currentShift]);
+  useEffect(() => { localStorage.setItem('pu_salon_shift_records', JSON.stringify(shiftRecords)); }, [shiftRecords]);
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
   useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
@@ -1599,6 +1607,116 @@ export const AppProvider = ({ children }) => {
     return { isToday, isThisMonth };
   };
 
+  // 8. HR Payroll & Commission Settlement (Owner only)
+  const processPayrollPayment = ({
+    staffId,
+    staffName,
+    periodMonth,
+    baseSalary = 0,
+    commissionAmount = 0,
+    bonusAmount = 0,
+    deductionAmount = 0,
+    notes = ''
+  }) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat memproses pembayaran gaji & komisi.');
+      return { success: false };
+    }
+    const base = Math.max(0, Number(baseSalary) || 0);
+    const comm = Math.max(0, Number(commissionAmount) || 0);
+    const bonus = Math.max(0, Number(bonusAmount) || 0);
+    const ded = Math.max(0, Number(deductionAmount) || 0);
+    const totalPaid = Math.max(0, base + comm + bonus - ded);
+    const today = new Date().toISOString().slice(0, 10);
+
+    const record = {
+      id: `pay-${Date.now()}`,
+      staffId,
+      staffName,
+      periodMonth,
+      baseSalary: base,
+      commissionAmount: comm,
+      bonusAmount: bonus,
+      deductionAmount: ded,
+      totalPaid,
+      paidAt: new Date().toISOString(),
+      paidDate: today,
+      notes: notes || `Gaji & komisi periode ${periodMonth}`
+    };
+
+    setPayrollRecords(prev => [record, ...prev]);
+
+    if (totalPaid > 0) {
+      setFinancialRecords(prev => [{
+        id: `fin-${Date.now()}`,
+        type: 'expense',
+        category: 'Gaji & Komisi Staf',
+        description: `Pembayaran Gaji & Komisi ${staffName} (${periodMonth})`,
+        amount: totalPaid,
+        date: today,
+        paymentMethod: 'Transfer Bank',
+        referenceId: record.id
+      }, ...prev]);
+    }
+
+    showToast('success', 'Gaji & Komisi Dibayar', `Pembayaran untuk ${staffName} (Rp ${totalPaid.toLocaleString('id-ID')}) tercatat di Keuangan.`);
+    return { success: true, record };
+  };
+
+  // 9. Cashier Shift & Cash Drawer Closing
+  const openCashierShift = ({ openingCash = 0, notes = '' }) => {
+    if (currentShift) {
+      showToast('error', 'Shift Masih Aktif', 'Tutup shift yang sedang berjalan terlebih dahulu.');
+      return { success: false };
+    }
+    const shift = {
+      id: `shf-${Date.now()}`,
+      openedAt: new Date().toISOString(),
+      openedBy: currentUser?.name || 'Kasir',
+      openingCash: Math.max(0, Number(openingCash) || 0),
+      notes: notes || ''
+    };
+    setCurrentShift(shift);
+    showToast('success', 'Shift Kasir Dibuka', `Modal awal laci Rp ${shift.openingCash.toLocaleString('id-ID')} dicatat.`);
+    return { success: true, shift };
+  };
+
+  const closeCashierShift = ({ actualCash = 0, notes = '' }) => {
+    if (!currentShift) return { success: false };
+    const openedTime = new Date(currentShift.openedAt).getTime();
+    const shiftTrx = transactions.filter(t => new Date(t.date).getTime() >= openedTime);
+    const cashSales = shiftTrx.filter(t => t.paymentMethod === 'cash').reduce((s, t) => s + (Number(t.total) || 0), 0);
+    const qrisSales = shiftTrx.filter(t => t.paymentMethod === 'qris').reduce((s, t) => s + (Number(t.total) || 0), 0);
+    const expectedCash = currentShift.openingCash + cashSales;
+    const actual = Math.max(0, Number(actualCash) || 0);
+    const variance = actual - expectedCash;
+
+    const closed = {
+      ...currentShift,
+      closedAt: new Date().toISOString(),
+      closedBy: currentUser?.name || 'Kasir',
+      trxCount: shiftTrx.length,
+      cashSales,
+      qrisSales,
+      totalSales: cashSales + qrisSales,
+      expectedCash,
+      actualCash: actual,
+      variance,
+      closingNotes: notes || ''
+    };
+
+    setShiftRecords(prev => [closed, ...prev]);
+    setCurrentShift(null);
+    showToast(
+      variance === 0 ? 'success' : 'info',
+      'Shift Kasir Ditutup',
+      variance === 0
+        ? 'Kas laci sesuai (Pas Rp 0 selisih).'
+        : `Selisih kas tercatat: ${variance > 0 ? '+' : ''}Rp ${variance.toLocaleString('id-ID')}.`
+    );
+    return { success: true, closed };
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1682,7 +1800,13 @@ export const AppProvider = ({ children }) => {
         sheetsConfig,
         updateSheetsConfig,
         sheetsSyncing,
-        syncCustomersToSheets
+        syncCustomersToSheets,
+        payrollRecords,
+        processPayrollPayment,
+        currentShift,
+        shiftRecords,
+        openCashierShift,
+        closeCashierShift
       }}
     >
       {children}

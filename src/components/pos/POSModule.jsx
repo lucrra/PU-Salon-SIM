@@ -17,7 +17,10 @@ import {
   Cake,
   CheckCircle,
   Receipt,
-  Sparkles
+  Sparkles,
+  Lock,
+  Unlock,
+  X
 } from 'lucide-react';
 import { QRISModal } from '../common/QRISModal';
 
@@ -27,13 +30,18 @@ export const POSModule = () => {
     products,
     customers,
     staff,
+    transactions,
     processPOSTransaction,
     initialPOSCart,
     setInitialPOSCart,
     getCustomerBirthdayStatus,
     userRole,
     activeStaffId,
-    privacyMode
+    privacyMode,
+    currentShift,
+    shiftRecords,
+    openCashierShift,
+    closeCashierShift
   } = useApp();
 
   const [activeCategory, setActiveCategory] = useState('all');
@@ -52,6 +60,25 @@ export const POSModule = () => {
 
   // QRIS Payment Modal State
   const [isQRISOpen, setIsQRISOpen] = useState(false);
+
+  // Shift & Tutup Kasir Modal State
+  const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [openingCashInput, setOpeningCashInput] = useState('200000');
+  const [actualCashInput, setActualCashInput] = useState('');
+  const [shiftNotesInput, setShiftNotesInput] = useState('');
+
+  const activeShiftSummary = currentShift ? (() => {
+    const openedTime = new Date(currentShift.openedAt).getTime();
+    const shiftTrx = transactions.filter(t => new Date(t.date).getTime() >= openedTime);
+    const cashSales = shiftTrx.filter(t => t.paymentMethod === 'cash').reduce((s, t) => s + (Number(t.total) || 0), 0);
+    const qrisSales = shiftTrx.filter(t => t.paymentMethod === 'qris').reduce((s, t) => s + (Number(t.total) || 0), 0);
+    return {
+      trxCount: shiftTrx.length,
+      cashSales,
+      qrisSales,
+      expectedCash: (Number(currentShift.openingCash) || 0) + cashSales
+    };
+  })() : null;
 
   // If initialPOSCart was provided from appointment conversion
   useEffect(() => {
@@ -251,15 +278,33 @@ export const POSModule = () => {
       <div className="lg:col-span-7 flex flex-col bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-5 overflow-hidden">
         {/* Catalog Search & Category Tabs */}
         <div className="space-y-3 pb-4 border-b border-ivory-200 shrink-0">
-          <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-charcoal-400" />
-            <input
-              type="text"
-              placeholder="Cari layanan potong, creambath, pomade, serum..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-ivory-100/70 border border-ivory-300 rounded-xl text-xs focus:outline-none focus:border-champagne-500"
-            />
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-charcoal-400" />
+              <input
+                type="text"
+                placeholder="Cari layanan potong, creambath, pomade, serum..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 bg-ivory-100/70 border border-ivory-300 rounded-xl text-xs focus:outline-none focus:border-champagne-500"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeShiftSummary) setActualCashInput(String(activeShiftSummary.expectedCash));
+                setIsShiftModalOpen(true);
+              }}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold border transition-colors ${
+                currentShift
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                  : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+              }`}
+              title="Buka / Tutup Shift Laci Kasir"
+            >
+              {currentShift ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{currentShift ? 'Shift Aktif · Tutup Kasir' : 'Buka Shift Kasir'}</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
@@ -571,6 +616,170 @@ export const POSModule = () => {
           onSuccess={finalizeTransaction}
           onCancel={() => setIsQRISOpen(false)}
         />
+      )}
+
+      {/* Shift & Tutup Kasir Harian Modal */}
+      {isShiftModalOpen && (
+        <div className="fixed inset-0 bg-charcoal-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-ivory-200 max-h-[90vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-ivory-200 pb-3">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-charcoal-900">
+                  {currentShift ? 'Tutup Shift & Rekonsiliasi Kasir' : 'Buka Shift Kasir Harian'}
+                </h3>
+                <p className="text-[11px] text-charcoal-500">
+                  Catat modal awal laci dan cocokkan uang tunai fisik saat tutup toko.
+                </p>
+              </div>
+              <button onClick={() => setIsShiftModalOpen(false)} className="p-1.5 rounded-xl text-charcoal-400 hover:bg-ivory-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!currentShift ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  openCashierShift({ openingCash: openingCashInput, notes: shiftNotesInput });
+                  setShiftNotesInput('');
+                  setIsShiftModalOpen(false);
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Modal Awal Laci Kasir (Rp)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={openingCashInput}
+                    onChange={(e) => setOpeningCashInput(e.target.value)}
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Catatan Pembukaan (Opsional)</label>
+                  <input
+                    type="text"
+                    value={shiftNotesInput}
+                    onChange={(e) => setShiftNotesInput(e.target.value)}
+                    placeholder="Contoh: Pecahan uang kecil lengkap"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setIsShiftModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">
+                    Batal
+                  </button>
+                  <button type="submit" className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl">
+                    Buka Shift Sekarang
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  closeCashierShift({ actualCash: actualCashInput, notes: shiftNotesInput });
+                  setShiftNotesInput('');
+                  setIsShiftModalOpen(false);
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div className="grid grid-cols-2 gap-2.5 p-3 rounded-2xl bg-ivory-100/80 border border-ivory-200">
+                  <div>
+                    <div className="text-[10px] text-charcoal-500">Dibuka Oleh</div>
+                    <div className="font-bold text-charcoal-900">{currentShift.openedBy}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-charcoal-500">Modal Awal Laci</div>
+                    <div className="font-bold text-charcoal-900">Rp {Number(currentShift.openingCash).toLocaleString('id-ID')}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-charcoal-500">Penjualan Tunai ({activeShiftSummary?.trxCount || 0} nota)</div>
+                    <div className="font-bold text-emerald-700">Rp {(activeShiftSummary?.cashSales || 0).toLocaleString('id-ID')}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-charcoal-500">Penjualan QRIS</div>
+                    <div className="font-bold text-violet-700">Rp {(activeShiftSummary?.qrisSales || 0).toLocaleString('id-ID')}</div>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-champagne-50 border border-champagne-200 flex items-center justify-between">
+                  <span className="font-bold text-champagne-900">Ekspektasi Tunai di Laci:</span>
+                  <span className="font-serif text-base font-extrabold text-champagne-800">
+                    Rp {(activeShiftSummary?.expectedCash || 0).toLocaleString('id-ID')}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Uang Tunai Fisik Dihitung (Rp)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={actualCashInput}
+                    onChange={(e) => setActualCashInput(e.target.value)}
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl font-bold"
+                    required
+                  />
+                </div>
+
+                {actualCashInput !== '' && (
+                  <div className={`p-2.5 rounded-xl font-bold flex justify-between ${
+                    Number(actualCashInput) - (activeShiftSummary?.expectedCash || 0) === 0
+                      ? 'bg-emerald-50 text-emerald-800'
+                      : 'bg-rose-50 text-rose-700'
+                  }`}>
+                    <span>Selisih Kas:</span>
+                    <span>
+                      {(Number(actualCashInput) - (activeShiftSummary?.expectedCash || 0)) >= 0 ? '+' : ''}
+                      Rp {(Number(actualCashInput) - (activeShiftSummary?.expectedCash || 0)).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Catatan Tutup Shift</label>
+                  <input
+                    type="text"
+                    value={shiftNotesInput}
+                    onChange={(e) => setShiftNotesInput(e.target.value)}
+                    placeholder="Contoh: Semua uang disetor ke brankas"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setIsShiftModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">
+                    Batal
+                  </button>
+                  <button type="submit" className="px-5 py-2 bg-charcoal-900 hover:bg-charcoal-800 text-ivory-50 font-bold rounded-xl">
+                    Selesaikan &amp; Tutup Shift
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {shiftRecords.length > 0 && (
+              <div className="pt-3 border-t border-ivory-200 space-y-2">
+                <div className="text-[11px] font-bold text-charcoal-700">Riwayat Tutup Shift Terakhir</div>
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {shiftRecords.slice(0, 4).map(sr => (
+                    <div key={sr.id} className="p-2.5 rounded-xl bg-ivory-50 border border-ivory-200 flex items-center justify-between text-[11px]">
+                      <div>
+                        <div className="font-bold text-charcoal-900">{sr.closedBy} · {new Date(sr.closedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}</div>
+                        <div className="text-[10px] text-charcoal-500">{sr.trxCount} nota · Tunai Rp {sr.cashSales.toLocaleString('id-ID')} · QRIS Rp {sr.qrisSales.toLocaleString('id-ID')}</div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sr.variance === 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                        {sr.variance === 0 ? 'Pas' : `Selisih Rp ${sr.variance.toLocaleString('id-ID')}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

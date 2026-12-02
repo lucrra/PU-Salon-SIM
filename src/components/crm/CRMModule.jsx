@@ -28,9 +28,11 @@ import {
   Settings,
   Copy,
   Check,
-  X
+  X,
+  MessageCircle
 } from 'lucide-react';
 import { buildCSV, maskAddress, maskBirthday, maskPhone } from '../../utils/privacy';
+import { buildCustomerPromoMessage, openWhatsApp } from '../../utils/whatsapp';
 
 const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
   try {
@@ -82,6 +84,7 @@ export const CRMModule = () => {
     updateSheetsConfig,
     sheetsSyncing,
     syncCustomersToSheets,
+    salonProfile,
     showToast
   } = useApp();
 
@@ -536,13 +539,22 @@ export const CRMModule = () => {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => openEditModal(selectedCustomer)}
-                  className="p-2 text-charcoal-400 hover:text-charcoal-800 hover:bg-ivory-100 rounded-xl transition-colors"
-                  title="Edit Data Pelanggan"
-                >
-                  <Edit2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => openWhatsApp(selectedCustomer.phone, buildCustomerPromoMessage(selectedCustomer, getCustomerBirthdayStatus(selectedCustomer.birthday), salonProfile))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-xl transition-colors"
+                    title="Kirim Pesan / Promo Ulang Tahun via WhatsApp"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                  </button>
+                  <button
+                    onClick={() => openEditModal(selectedCustomer)}
+                    className="p-2 text-charcoal-400 hover:text-charcoal-800 hover:bg-ivory-100 rounded-xl transition-colors"
+                    title="Edit Data Pelanggan"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Detail Info & Notes */}
