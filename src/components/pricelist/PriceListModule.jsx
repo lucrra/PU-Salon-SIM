@@ -13,7 +13,12 @@ import {
   Sparkle,
   Brush,
   Sun,
-  ShoppingBag
+  ShoppingBag,
+  Plus,
+  Edit2,
+  Trash2,
+  X,
+  Clock
 } from 'lucide-react';
 import {
   PRICE_LIST_CATEGORIES,
@@ -56,9 +61,50 @@ const accents = [
 ];
 
 export const PriceListModule = () => {
-  const { setActiveTab, products } = useApp();
+  const { setActiveTab, products, services, addService, updateService, deleteService, userRole } = useApp();
   const [active, setActive] = useState('all');
   const [query, setQuery] = useState('');
+  const canManageServices = userRole === 'owner' || userRole === 'admin';
+
+  const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
+  const [editingServiceId, setEditingServiceId] = useState(null);
+  const [serviceForm, setServiceForm] = useState({
+    code: '',
+    name: '',
+    category: 'Barbershop',
+    price: '',
+    duration: 45,
+    description: ''
+  });
+
+  const openAddService = () => {
+    setEditingServiceId(null);
+    setServiceForm({ code: '', name: '', category: 'Barbershop', price: '', duration: 45, description: '' });
+    setIsServiceModalOpen(true);
+  };
+
+  const openEditService = (svc) => {
+    setEditingServiceId(svc.id);
+    setServiceForm({
+      code: svc.code || '',
+      name: svc.name || '',
+      category: svc.category || 'Treatment',
+      price: svc.price || '',
+      duration: svc.duration || 45,
+      description: svc.description || ''
+    });
+    setIsServiceModalOpen(true);
+  };
+
+  const handleSaveService = (e) => {
+    e.preventDefault();
+    if (editingServiceId) {
+      updateService(editingServiceId, serviceForm);
+    } else {
+      addService(serviceForm);
+    }
+    setIsServiceModalOpen(false);
+  };
 
   const retailProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -131,6 +177,11 @@ export const PriceListModule = () => {
           </div>
 
           <div className="flex flex-wrap gap-2 shrink-0">
+            {canManageServices && (
+              <button onClick={openAddService} className="btn-brand px-4 py-3 whitespace-nowrap">
+                <Plus className="w-4 h-4" /> Tambah Layanan
+              </button>
+            )}
             <button onClick={() => setActiveTab('booking')} className="btn-brand px-5 py-3 whitespace-nowrap">
               <CalendarDays className="w-4 h-4" /> Booking Sekarang
             </button>
@@ -361,6 +412,168 @@ export const PriceListModule = () => {
           ))}
         </div>
       </section>
+
+      {/* Daftar Layanan Aktif (Real Data Input untuk Booking & Kasir POS) */}
+      <section className="surface p-6 md:p-8 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="chip bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <Scissors className="w-3.5 h-3.5" /> Katalog Layanan Aktif
+            </span>
+            <h2 className="font-display text-xl font-bold text-charcoal-900 mt-2">
+              Daftar Layanan untuk Booking &amp; Kasir POS
+            </h2>
+            <p className="text-xs text-charcoal-500 mt-0.5">
+              Layanan yang Anda tambahkan atau ubah di sini langsung muncul saat membuat Booking dan transaksi di Kasir.
+            </p>
+          </div>
+          {canManageServices && (
+            <button onClick={openAddService} className="btn-brand px-4 py-2.5 text-xs shrink-0">
+              <Plus className="w-4 h-4" /> Tambah Layanan Baru
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {services.map(svc => (
+            <div key={svc.id} className="p-4 rounded-2xl bg-ivory-50 border border-ivory-200 flex flex-col justify-between gap-2">
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="px-2 py-0.5 rounded-lg bg-champagne-100 text-champagne-800 text-[10px] font-bold">
+                    {svc.code || 'SRV'} · {svc.category}
+                  </span>
+                  {canManageServices && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => openEditService(svc)}
+                        className="p-1 text-charcoal-400 hover:text-charcoal-800 rounded-lg hover:bg-ivory-200"
+                        title="Edit layanan"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      {userRole === 'owner' && (
+                        <button
+                          onClick={() => deleteService(svc.id)}
+                          className="p-1 text-rose-400 hover:text-rose-700 rounded-lg hover:bg-rose-50"
+                          title="Hapus layanan"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="font-bold text-sm text-charcoal-900 mt-2">{svc.name}</div>
+                {svc.description && <p className="text-[11px] text-charcoal-500 mt-1 line-clamp-2">{svc.description}</p>}
+              </div>
+              <div className="pt-2 border-t border-ivory-200 flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1 text-charcoal-500 text-[11px]">
+                  <Clock className="w-3 h-3" /> {svc.duration || 45} menit
+                </span>
+                <span className="font-display font-bold text-champagne-800">{formatIDR(svc.price)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Modal Tambah / Edit Layanan */}
+      {isServiceModalOpen && (
+        <div className="fixed inset-0 bg-charcoal-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-ivory-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-ivory-200 pb-3">
+              <h3 className="font-serif font-bold text-lg text-charcoal-900">
+                {editingServiceId ? 'Edit Layanan Salon' : 'Tambah Layanan Salon Baru'}
+              </h3>
+              <button onClick={() => setIsServiceModalOpen(false)} className="p-1.5 rounded-xl text-charcoal-400 hover:bg-ivory-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveService} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Kode Layanan</label>
+                  <input
+                    type="text"
+                    value={serviceForm.code}
+                    onChange={(e) => setServiceForm(p => ({ ...p, code: e.target.value }))}
+                    placeholder="BAR-04"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Kategori</label>
+                  <select
+                    value={serviceForm.category}
+                    onChange={(e) => setServiceForm(p => ({ ...p, category: e.target.value }))}
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  >
+                    <option value="Barbershop">Barbershop</option>
+                    <option value="Treatment">Treatment</option>
+                    <option value="Coloring">Coloring</option>
+                    <option value="Styling">Styling</option>
+                    <option value="Rias">Rias / Makeup</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Nama Layanan *</label>
+                <input
+                  type="text"
+                  value={serviceForm.name}
+                  onChange={(e) => setServiceForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="Contoh: Keratin Hair Treatment"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Harga (Rp) *</label>
+                  <input
+                    type="number"
+                    min="1000"
+                    value={serviceForm.price}
+                    onChange={(e) => setServiceForm(p => ({ ...p, price: e.target.value }))}
+                    placeholder="150000"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Durasi (Menit)</label>
+                  <input
+                    type="number"
+                    min="15"
+                    step="15"
+                    value={serviceForm.duration}
+                    onChange={(e) => setServiceForm(p => ({ ...p, duration: e.target.value }))}
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Deskripsi Layanan</label>
+                <input
+                  type="text"
+                  value={serviceForm.description}
+                  onChange={(e) => setServiceForm(p => ({ ...p, description: e.target.value }))}
+                  placeholder="Keterangan singkat perawatan..."
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-ivory-200">
+                <button type="button" onClick={() => setIsServiceModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">
+                  Batal
+                </button>
+                <button type="submit" className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold">
+                  {editingServiceId ? 'Simpan Perubahan' : 'Tambah Layanan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -12,7 +12,12 @@ import {
   Image as ImageIcon,
   Lock,
   Trash2,
-  Camera
+  Camera,
+  Plus,
+  KeyRound,
+  ShieldAlert,
+  History,
+  X
 } from 'lucide-react';
 
 const initialsOf = (name = '') =>
@@ -53,10 +58,15 @@ export const UserManagementModule = () => {
     staff,
     setStaff,
     updateStaff,
+    addStaff,
     ownerProfile,
     updateOwnerProfile,
     userRole,
-    showToast
+    showToast,
+    securityConfig,
+    securityLogs,
+    changeAccountPassword,
+    toggleStrictAuthMode
   } = useApp();
 
   const isOwner = userRole === 'owner';
@@ -82,6 +92,59 @@ export const UserManagementModule = () => {
     email: '',
     avatar: ''
   });
+
+  // Add New Staff Modal State
+  const [isAddStaffModalOpen, setIsAddStaffModalOpen] = useState(false);
+  const [newStaffForm, setNewStaffForm] = useState({
+    name: '',
+    role: 'Stylist / Barber',
+    specialty: '',
+    phone: '',
+    email: '',
+    commissionRate: 12
+  });
+
+  // Password Change State
+  const [pwdForm, setPwdForm] = useState({
+    targetRole: userRole,
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [savingPwd, setSavingPwd] = useState(false);
+
+  const handleAddStaffSubmit = (e) => {
+    e.preventDefault();
+    const res = addStaff({
+      ...newStaffForm,
+      commissionRate: (Number(newStaffForm.commissionRate) || 12) / 100
+    });
+    if (res?.success) {
+      setIsAddStaffModalOpen(false);
+      setNewStaffForm({ name: '', role: 'Stylist / Barber', specialty: '', phone: '', email: '', commissionRate: 12 });
+    }
+  };
+
+  const handlePasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      showToast('error', 'Konfirmasi Tidak Cocok', 'Password baru dan konfirmasi password harus sama.');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      const res = await changeAccountPassword({
+        targetRole: pwdForm.targetRole,
+        currentPassword: pwdForm.currentPassword,
+        newPassword: pwdForm.newPassword
+      });
+      if (res?.success) {
+        setPwdForm(prev => ({ ...prev, currentPassword: '', newPassword: '', confirmPassword: '' }));
+      }
+    } finally {
+      setSavingPwd(false);
+    }
+  };
 
   const openOwnerModal = () => {
     if (!isOwner) {
@@ -236,13 +299,23 @@ export const UserManagementModule = () => {
               Owner dapat mengubah nama, foto profil, kontak, spesialisasi, komisi, dan status kehadiran.
             </p>
           </div>
-          <span className={`px-3 py-1.5 rounded-full text-[10px] font-bold border w-fit ${
-            isOwner
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : 'bg-amber-50 text-amber-700 border-amber-200'
-          }`}>
-            {isOwner ? 'Owner • Dapat Mengedit' : 'Mode Lihat • Khusus Owner'}
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            {isOwner && (
+              <button
+                onClick={() => setIsAddStaffModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 text-xs font-bold shadow-gold transition-colors"
+              >
+                <Plus className="w-4 h-4" /> Tambah Staf
+              </button>
+            )}
+            <span className={`px-3 py-1.5 rounded-full text-[10px] font-bold border w-fit ${
+              isOwner
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+            }`}>
+              {isOwner ? 'Owner • Dapat Mengedit' : 'Mode Lihat • Khusus Owner'}
+            </span>
+          </div>
         </div>
 
         {!isOwner && (
@@ -736,6 +809,262 @@ export const UserManagementModule = () => {
                   className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold"
                 >
                   Simpan Profil
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Pusat Keamanan Website, Password & Audit Log */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Ganti Password & Mode Keamanan Ketat */}
+        <div className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-6 space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-charcoal-900 text-champagne-300 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-serif font-bold text-base text-charcoal-900">Keamanan &amp; Password Akun</h3>
+              <p className="text-[11px] text-charcoal-500 mt-0.5">
+                Ganti password bawaan dengan password asli (di-hash SHA-256 + salt) agar hanya personel berwenang yang bisa masuk.
+              </p>
+            </div>
+          </div>
+
+          {isOwner && (
+            <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+              securityConfig?.strictAuthMode
+                ? 'bg-emerald-50 border-emerald-200'
+                : 'bg-amber-50 border-amber-200'
+            }`}>
+              <div className="text-xs">
+                <div className="font-bold text-charcoal-900">Mode Keamanan Ketat (Kunci Login Demo)</div>
+                <div className="text-[10px] text-charcoal-600 mt-0.5">
+                  {securityConfig?.strictAuthMode
+                    ? 'Aktif: Tombol login cepat 1-klik disembunyikan. Wajib email & password.'
+                    : 'Nonaktif: Tombol demo 1-klik masih terlihat di halaman login.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleStrictAuthMode(!securityConfig?.strictAuthMode)}
+                className={`shrink-0 px-3.5 py-2 rounded-xl text-[11px] font-bold transition-colors ${
+                  securityConfig?.strictAuthMode
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-charcoal-900 hover:bg-charcoal-800 text-ivory-50'
+                }`}
+              >
+                {securityConfig?.strictAuthMode ? 'Aktif (Matikan)' : 'Aktifkan Kunci'}
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handlePasswordSubmit} className="space-y-3 text-xs">
+            {isOwner && (
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Target Akun</label>
+                <select
+                  value={pwdForm.targetRole}
+                  onChange={(e) => setPwdForm(p => ({ ...p, targetRole: e.target.value }))}
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl font-semibold"
+                >
+                  <option value="owner">Owner (owner@pusalon.co.id)</option>
+                  <option value="admin">Admin (admin@pusalon.co.id)</option>
+                  <option value="staff">Staf (staff@pusalon.co.id)</option>
+                </select>
+              </div>
+            )}
+
+            {pwdForm.targetRole === userRole && (
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Password Saat Ini</label>
+                <input
+                  type="password"
+                  value={pwdForm.currentPassword}
+                  onChange={(e) => setPwdForm(p => ({ ...p, currentPassword: e.target.value }))}
+                  placeholder="Masukkan password saat ini"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Password Baru (min. 6 karakter)</label>
+                <input
+                  type="password"
+                  minLength={6}
+                  value={pwdForm.newPassword}
+                  onChange={(e) => setPwdForm(p => ({ ...p, newPassword: e.target.value }))}
+                  placeholder="Minimal 6 karakter"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Konfirmasi Password Baru</label>
+                <input
+                  type="password"
+                  minLength={6}
+                  value={pwdForm.confirmPassword}
+                  onChange={(e) => setPwdForm(p => ({ ...p, confirmPassword: e.target.value }))}
+                  placeholder="Ulangi password baru"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPwd}
+              className="px-4 py-2.5 bg-charcoal-900 hover:bg-charcoal-800 text-ivory-50 font-bold rounded-xl text-xs transition-colors"
+            >
+              {savingPwd ? 'Menyimpan...' : 'Simpan Password Baru'}
+            </button>
+          </form>
+        </div>
+
+        {/* Audit Log Aktivitas Keamanan */}
+        <div className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <History className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-serif font-bold text-base text-charcoal-900">Audit Log Akses &amp; Keamanan</h3>
+              <p className="text-[11px] text-charcoal-500 mt-0.5">
+                Rekaman login, percobaan gagal, blokir akses ilegal, dan perubahan password.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+            {(securityLogs || []).slice(0, 15).map(log => {
+              const isAlert = ['failed_login', 'lockout', 'login_blocked', 'unauthorized_access'].includes(log.eventType);
+              return (
+                <div
+                  key={log.id}
+                  className={`p-2.5 rounded-xl border text-[11px] flex items-start justify-between gap-2 ${
+                    isAlert ? 'bg-rose-50/70 border-rose-200' : 'bg-ivory-50 border-ivory-200'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-charcoal-900 flex items-center gap-1.5">
+                      {isAlert && <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
+                      <span className="truncate">{log.detail}</span>
+                    </div>
+                    <div className="text-[10px] text-charcoal-500 mt-0.5">
+                      Aktor: {log.actor} · {new Date(log.timestamp).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
+                    </div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase shrink-0 ${
+                    isAlert ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                  }`}>
+                    {log.eventType.replace('_', ' ')}
+                  </span>
+                </div>
+              );
+            })}
+            {(!securityLogs || securityLogs.length === 0) && (
+              <div className="py-8 text-center text-xs text-charcoal-400">
+                Belum ada catatan aktivitas keamanan.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Modal Tambah Staf Baru */}
+      {isAddStaffModalOpen && createPortal(
+        <div className="fixed inset-0 bg-charcoal-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-ivory-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-ivory-200 pb-3">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-charcoal-900">Tambah Staf / Stylist Baru</h3>
+                <p className="text-xs text-charcoal-500">Data staf langsung aktif di Booking, Kasir POS, dan Komisi.</p>
+              </div>
+              <button onClick={() => setIsAddStaffModalOpen(false)} className="p-1.5 rounded-xl text-charcoal-400 hover:bg-ivory-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddStaffSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  value={newStaffForm.name}
+                  onChange={(e) => setNewStaffForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="Contoh: Andi Wijaya"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Jabatan / Role</label>
+                  <input
+                    type="text"
+                    value={newStaffForm.role}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, role: e.target.value }))}
+                    placeholder="Senior Barber"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Komisi (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={newStaffForm.commissionRate}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, commissionRate: e.target.value }))}
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">No. HP / WA</label>
+                  <input
+                    type="text"
+                    value={newStaffForm.phone}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, phone: e.target.value }))}
+                    placeholder="0812-xxxx-xxxx"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-charcoal-700 mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={newStaffForm.email}
+                    onChange={(e) => setNewStaffForm(p => ({ ...p, email: e.target.value }))}
+                    placeholder="staf@pusalon.co.id"
+                    className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-charcoal-700 mb-1">Spesialisasi</label>
+                <input
+                  type="text"
+                  value={newStaffForm.specialty}
+                  onChange={(e) => setNewStaffForm(p => ({ ...p, specialty: e.target.value }))}
+                  placeholder="Fade, Coloring, Hair Spa"
+                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
+                <button type="button" onClick={() => setIsAddStaffModalOpen(false)} className="px-4 py-2 font-semibold text-charcoal-500">
+                  Batal
+                </button>
+                <button type="submit" className="px-5 py-2 bg-champagne-500 hover:bg-champagne-400 text-charcoal-900 font-bold rounded-xl shadow-gold">
+                  Simpan Staf
                 </button>
               </div>
             </form>

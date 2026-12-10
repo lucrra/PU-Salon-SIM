@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Sparkles,
@@ -10,17 +10,31 @@ import {
   ShieldCheck,
   Star,
   MapPin,
-  Clock
+  Clock,
+  ShieldAlert
 } from 'lucide-react';
 import { LOGIN_IMAGE } from '../../data/priceList';
 
 export const AuthModule = () => {
-  const { login, loginAs, demoAccounts, salonProfile } = useApp();
-  const [email, setEmail] = useState('owner@pusalon.co.id');
-  const [password, setPassword] = useState('demo123');
+  const { login, loginAs, demoAccounts, salonProfile, securityConfig } = useApp();
+  const isStrict = Boolean(securityConfig?.strictAuthMode);
+  const [email, setEmail] = useState(isStrict ? '' : 'owner@pusalon.co.id');
+  const [password, setPassword] = useState(isStrict ? '' : 'demo123');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [lockSeconds, setLockSeconds] = useState(0);
+
+  useEffect(() => {
+    const updateTimer = () => {
+      const lockedUntil = securityConfig?.loginAttempts?.lockedUntil || 0;
+      const diff = Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000));
+      setLockSeconds(diff);
+    };
+    updateTimer();
+    const id = setInterval(updateTimer, 1000);
+    return () => clearInterval(id);
+  }, [securityConfig?.loginAttempts?.lockedUntil]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -158,49 +172,80 @@ export const AuthModule = () => {
                 </div>
               )}
 
+              {lockSeconds > 0 && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11px] font-bold text-amber-800 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Login dikunci sementara ({lockSeconds} detik) untuk mencegah akses ilegal.</span>
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || lockSeconds > 0}
                 className="btn-brand w-full py-3 text-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {loading ? 'Memverifikasi…' : 'Masuk ke Dashboard'}
-                {!loading && <ArrowRight className="w-4 h-4" />}
+                {lockSeconds > 0 ? `Terkunci (${lockSeconds}s)` : loading ? 'Memverifikasi…' : 'Masuk ke Dashboard'}
+                {!loading && lockSeconds === 0 && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
 
-            <div className="mt-7">
-              <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-charcoal-400">
-                <span className="h-px flex-1 bg-ivory-300" />
-                Akun demo
-                <span className="h-px flex-1 bg-ivory-300" />
+            {isStrict ? (
+              <div className="mt-6 p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="text-[11px] text-emerald-900 leading-relaxed">
+                  <div className="font-bold">Mode Keamanan Ketat Aktif</div>
+                  <p className="text-[10px] text-emerald-700 mt-0.5">
+                    Login cepat demo dinonaktifkan oleh Owner. Masukkan email dan password akun Anda untuk masuk.
+                  </p>
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-2 mt-3">
-                {demoAccounts.map(acc => (
-                  <button
-                    key={acc.id}
-                    type="button"
-                    onClick={async () => {
-                      setError('');
-                      setLoading(true);
-                      try {
-                        await loginAs(acc.role);
-                      } finally {
-                        setLoading(false);
-                      }
-                    }}
-                    className="rounded-2xl border border-ivory-300 bg-white/70 hover:border-champagne-300 hover:bg-champagne-50/60 px-3 py-2.5 text-left transition group"
-                  >
-                    <div className="text-[11px] font-bold text-charcoal-800 group-hover:text-champagne-700">
-                      {acc.role === 'owner' ? 'Owner' : acc.role === 'admin' ? 'Admin' : 'Staf'}
-                    </div>
-                    <div className="text-[10px] text-charcoal-400 truncate">{acc.email.split('@')[0]}</div>
-                  </button>
-                ))}
+            ) : (
+              <div className="mt-7">
+                <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-charcoal-400">
+                  <span className="h-px flex-1 bg-ivory-300" />
+                  Akun demo
+                  <span className="h-px flex-1 bg-ivory-300" />
+                </div>
+                <div className="grid grid-cols-3 gap-2 mt-3">
+                  {demoAccounts.map(acc => {
+                    const hasCustomPass = Boolean(securityConfig?.accountSecrets?.[acc.role]);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        disabled={lockSeconds > 0}
+                        onClick={async () => {
+                          setError('');
+                          if (hasCustomPass) {
+                            setEmail(acc.email);
+                            setPassword('');
+                            setError(`Akun ${acc.role.toUpperCase()} menggunakan password khusus. Silakan ketik password Anda.`);
+                            return;
+                          }
+                          setLoading(true);
+                          try {
+                            const res = await loginAs(acc.role);
+                            if (res && !res.success) setError(res.message);
+                          } finally {
+                            setLoading(false);
+                          }
+                        }}
+                        className="rounded-2xl border border-ivory-300 bg-white/70 hover:border-champagne-300 hover:bg-champagne-50/60 px-3 py-2.5 text-left transition group disabled:opacity-50"
+                      >
+                        <div className="text-[11px] font-bold text-charcoal-800 group-hover:text-champagne-700 flex items-center justify-between gap-1">
+                          <span>{acc.role === 'owner' ? 'Owner' : acc.role === 'admin' ? 'Admin' : 'Staf'}</span>
+                          {hasCustomPass && <Lock className="w-3 h-3 text-emerald-600" />}
+                        </div>
+                        <div className="text-[10px] text-charcoal-400 truncate">{acc.email.split('@')[0]}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-charcoal-400 mt-3 leading-relaxed">
+                  Password bawaan akun demo adalah <span className="font-semibold text-charcoal-600">demo123</span>. Anda dapat mengganti password &amp; mengaktifkan Mode Keamanan Ketat di menu <b>Akun &amp; Staf</b>.
+                </p>
               </div>
-              <p className="text-[10px] text-charcoal-400 mt-3 leading-relaxed">
-                Semua akun demo memakai password <span className="font-semibold text-charcoal-600">demo123</span>.
-              </p>
-            </div>
+            )}
           </div>
 
           <p className="text-center text-[10px] text-charcoal-400 mt-5">

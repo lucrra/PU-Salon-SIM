@@ -15,10 +15,11 @@ import { SCMModule } from './components/scm/SCMModule';
 import { UserManagementModule } from './components/users/UserManagementModule';
 import { PayrollModule } from './components/payroll/PayrollModule';
 import { ReceiptModal } from './components/common/ReceiptModal';
-import { CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { canRoleAccessTab } from './utils/authSecurity';
+import { CheckCircle2, AlertCircle, Info, ShieldAlert } from 'lucide-react';
 
 const AppContent = () => {
-  const { activeTab, toast, isAuthenticated } = useApp();
+  const { activeTab, setActiveTab, toast, isAuthenticated, userRole } = useApp();
   const [mobileMenu, setMobileMenu] = useState(false);
 
   if (!isAuthenticated) {
@@ -31,6 +32,26 @@ const AppContent = () => {
   }
 
   const renderModule = () => {
+    if (!canRoleAccessTab(userRole, activeTab)) {
+      return (
+        <div className="bg-white rounded-3xl border border-rose-200 p-8 text-center max-w-md mx-auto mt-10 shadow-soft space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h2 className="font-display text-lg font-bold text-charcoal-900">Akses Dibatasi</h2>
+          <p className="text-xs text-charcoal-500">
+            Akun dengan peran <span className="font-bold uppercase">{userRole}</span> tidak memiliki izin untuk membuka menu ini.
+          </p>
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className="btn-brand px-5 py-2.5 text-xs mx-auto"
+          >
+            Kembali ke Dashboard
+          </button>
+        </div>
+      );
+    }
+
     switch (activeTab) {
       case 'dashboard':
         return <DashboardModule />;

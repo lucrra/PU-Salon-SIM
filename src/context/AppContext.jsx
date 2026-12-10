@@ -21,6 +21,7 @@ import {
   INITIAL_PURCHASE_RETURNS
 } from '../data/initialData';
 import { getCustomerPoints, pointsForAmount, resolveTier } from '../utils/loyalty';
+import { canRoleAccessTab, generateSalt, hashPassword } from '../utils/authSecurity';
 
 const AppContext = createContext();
 
@@ -118,6 +119,14 @@ export const AppProvider = ({ children }) => {
   const [payrollRecords, setPayrollRecords] = useState(() => loadState('payroll_records', []));
   const [currentShift, setCurrentShift] = useState(() => loadState('current_shift', null));
   const [shiftRecords, setShiftRecords] = useState(() => loadState('shift_records', []));
+
+  // Security & Access Control state (disimpan lokal di perangkat)
+  const [securityConfig, setSecurityConfig] = useState(() => loadState('security_config', {
+    strictAuthMode: false,
+    accountSecrets: {},
+    loginAttempts: { count: 0, lockedUntil: 0 }
+  }));
+  const [securityLogs, setSecurityLogs] = useState(() => loadState('security_logs', []));
 
   // Cloudflare D1 sync state
   const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
@@ -277,6 +286,8 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { localStorage.setItem('pu_salon_payroll_records', JSON.stringify(payrollRecords)); }, [payrollRecords]);
   useEffect(() => { localStorage.setItem('pu_salon_current_shift', JSON.stringify(currentShift)); }, [currentShift]);
   useEffect(() => { localStorage.setItem('pu_salon_shift_records', JSON.stringify(shiftRecords)); }, [shiftRecords]);
+  useEffect(() => { localStorage.setItem('pu_salon_security_config', JSON.stringify(securityConfig)); }, [securityConfig]);
+  useEffect(() => { localStorage.setItem('pu_salon_security_logs', JSON.stringify(securityLogs)); }, [securityLogs]);
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
   useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
@@ -315,11 +326,81 @@ export const AppProvider = ({ children }) => {
     { id: 'staff', role: 'staff', name: 'Budi Santoso', email: 'staff@pusalon.co.id', label: 'Staf / Stylist', password: 'demo123' }
   ];
 
-  const login = async ({ email, password }) => {
-    const account = demoAccounts.find(a => a.email.toLowerCase() === String(email || '').trim().toLowerCase());
-    if (!account || password !== account.password) {
-      return { success: false, message: 'Email atau password tidak sesuai. Gunakan akun demo di bawah.' };
+  const recordSecurityEvent = (eventType, detail, actor = '') => {
+    setSecurityLogs(prev => [{
+      id: `sec-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: new Date().toISOString(),
+      eventType,
+      actor: actor || currentUser?.email || 'guest',
+      detail
+    }, ...prev].slice(0, 80));
+  };
+
+  const guardedSetActiveTab = (nextTab) => {
+    if (!canRoleAccessTab(userRole, nextTab)) {
+      recordSecurityEvent('unauthorized_access', `Percobaan akses menu "${nextTab}" ditolak untuk role ${userRole}.`);
+      showToast('error', 'Akses Ilegal Diblokir', `Role ${userRole.toUpperCase()} tidak memiliki izin membuka menu tersebut.`);
+      setActiveTab('dashboard');
+      return;
     }
+    setActiveTab(nextTab);
+  };
+
+  const login = async ({ email, password }) => {
+    const nowMs = Date.now();
+    const attempts = securityConfig?.loginAttempts || { count: 0, lockedUntil: 0 };
+    if (attempts.lockedUntil && attempts.lockedUntil > nowMs) {
+      const remainingSec = Math.ceil((attempts.lockedUntil - nowMs) / 1000);
+      recordSecurityEvent('login_blocked', `Login diblokir sementara (${remainingSec}s tersisa).`, email);
+      return {
+        success: false,
+        lockedUntil: attempts.lockedUntil,
+        message: `Terlalu banyak percobaan gagal. Coba lagi dalam ${remainingSec} detik.`
+      };
+    }
+
+    const account = demoAccounts.find(a => a.email.toLowerCase() === String(email || '').trim().toLowerCase());
+    let passwordValid = false;
+    const customSecret = account ? securityConfig?.accountSecrets?.[account.role] : null;
+
+    if (account) {
+      if (customSecret?.hash && customSecret?.salt) {
+        const computed = await hashPassword(password, customSecret.salt);
+        passwordValid = computed === customSecret.hash;
+      } else {
+        passwordValid = password === account.password;
+      }
+    }
+
+    if (!account || !passwordValid) {
+      const nextCount = (attempts.lockedUntil && attempts.lockedUntil <= nowMs ? 0 : (attempts.count || 0)) + 1;
+      const shouldLock = nextCount >= 5;
+      const lockedUntil = shouldLock ? nowMs + 60 * 1000 : 0;
+      setSecurityConfig(prev => ({
+        ...prev,
+        loginAttempts: { count: shouldLock ? 0 : nextCount, lockedUntil }
+      }));
+      recordSecurityEvent(
+        shouldLock ? 'lockout' : 'failed_login',
+        shouldLock
+          ? `Akun dikunci 60 detik setelah 5 percobaan gagal (${email || 'kosong'}).`
+          : `Percobaan login gagal ke-${nextCount}/5 (${email || 'kosong'}).`,
+        email
+      );
+      return {
+        success: false,
+        lockedUntil,
+        message: shouldLock
+          ? 'Terlalu banyak percobaan gagal (5x). Akses login dikunci 60 detik untuk keamanan.'
+          : `Email atau password tidak sesuai. (Percobaan ${nextCount}/5)`
+      };
+    }
+
+    setSecurityConfig(prev => ({
+      ...prev,
+      loginAttempts: { count: 0, lockedUntil: 0 }
+    }));
+    recordSecurityEvent('login_success', `Login berhasil sebagai ${account.role.toUpperCase()}.`, account.email);
     setUserRole(account.role);
     if (account.role === 'staff') setActiveStaffId('stf-1');
     // Tulis eksplisit agar role tetap benar saat halaman di-refresh,
@@ -376,8 +457,82 @@ export const AppProvider = ({ children }) => {
   };
 
   const loginAs = (roleId) => {
+    if (securityConfig?.strictAuthMode) {
+      recordSecurityEvent('login_blocked', `Login cepat demo ditolak karena Mode Keamanan Ketat aktif.`, roleId);
+      return Promise.resolve({
+        success: false,
+        message: 'Mode Keamanan Ketat aktif. Silakan masukkan email dan password secara manual.'
+      });
+    }
+    if (securityConfig?.accountSecrets?.[roleId]) {
+      return Promise.resolve({
+        success: false,
+        message: `Akun ${roleId.toUpperCase()} sudah menggunakan password khusus. Silakan login manual.`
+      });
+    }
     const account = demoAccounts.find(a => a.role === roleId) || demoAccounts[0];
     return login({ email: account.email, password: account.password });
+  };
+
+  const changeAccountPassword = async ({ targetRole, currentPassword = '', newPassword }) => {
+    const roleKey = targetRole || userRole;
+    if (userRole !== 'owner' && roleKey !== userRole) {
+      showToast('error', 'Akses Ditolak', 'Anda hanya dapat mengubah password akun sendiri.');
+      return { success: false };
+    }
+    const trimmed = String(newPassword || '').trim();
+    if (trimmed.length < 6) {
+      showToast('error', 'Password Terlalu Pendek', 'Password baru minimal 6 karakter.');
+      return { success: false };
+    }
+
+    // Jika mengubah password sendiri, verifikasi password lama (kecuali Owner mereset akun lain)
+    if (roleKey === userRole) {
+      const existingSecret = securityConfig?.accountSecrets?.[roleKey];
+      const baseAcc = demoAccounts.find(a => a.role === roleKey);
+      let validOld = false;
+      if (existingSecret?.hash && existingSecret?.salt) {
+        validOld = (await hashPassword(currentPassword, existingSecret.salt)) === existingSecret.hash;
+      } else if (baseAcc) {
+        validOld = currentPassword === baseAcc.password;
+      }
+      if (!validOld) {
+        showToast('error', 'Password Lama Salah', 'Password saat ini tidak sesuai.');
+        return { success: false };
+      }
+    }
+
+    const salt = generateSalt();
+    const hash = await hashPassword(trimmed, salt);
+    setSecurityConfig(prev => ({
+      ...prev,
+      accountSecrets: {
+        ...(prev.accountSecrets || {}),
+        [roleKey]: { salt, hash, updatedAt: new Date().toISOString() }
+      }
+    }));
+    recordSecurityEvent('password_changed', `Password akun ${roleKey.toUpperCase()} diperbarui.`);
+    showToast('success', 'Password Diperbarui', `Password untuk akun ${roleKey.toUpperCase()} kini diamankan dengan hash baru.`);
+    return { success: true };
+  };
+
+  const toggleStrictAuthMode = (enabled) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat mengubah Mode Keamanan Ketat.');
+      return;
+    }
+    setSecurityConfig(prev => ({ ...prev, strictAuthMode: Boolean(enabled) }));
+    recordSecurityEvent(
+      'security_mode_changed',
+      `Mode Keamanan Ketat ${enabled ? 'DIAKTIFKAN (login cepat demo dinonaktifkan)' : 'DINONAKTIFKAN'}.`
+    );
+    showToast(
+      enabled ? 'success' : 'info',
+      enabled ? 'Mode Keamanan Ketat Aktif' : 'Mode Demo Diaktifkan',
+      enabled
+        ? 'Login cepat 1-klik dimatikan. Semua pengguna wajib memasukkan email & password.'
+        : 'Tombol akun demo di halaman login kembali ditampilkan.'
+    );
   };
 
   const logout = (reason) => {
@@ -555,6 +710,86 @@ export const AppProvider = ({ children }) => {
       return { ...s, ...updates, commissionRate: nextCommission };
     }));
     showToast('success', 'Profil Staf Diperbarui', `Data ${updates.name || 'staf'} berhasil disimpan.`);
+  };
+
+  const addStaff = (staffData) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat menambah staf baru.');
+      return { success: false };
+    }
+    const name = String(staffData.name || '').trim();
+    if (!name) {
+      showToast('error', 'Data Belum Lengkap', 'Nama staf wajib diisi.');
+      return { success: false };
+    }
+    const newMember = {
+      id: `stf-${Date.now()}`,
+      name,
+      role: String(staffData.role || 'Stylist / Barber').trim(),
+      specialty: String(staffData.specialty || 'Haircut & Styling').trim(),
+      phone: String(staffData.phone || '').trim(),
+      email: String(staffData.email || '').trim(),
+      avatar: String(staffData.avatar || '').trim(),
+      status: staffData.status || 'available',
+      commissionRate: Math.min(1, Math.max(0, Number(staffData.commissionRate) || 0.12)),
+      todayServed: 0,
+      rating: 5.0
+    };
+    setStaff(prev => [...prev, newMember]);
+    showToast('success', 'Staf Ditambahkan', `${name} telah terdaftar sebagai staf aktif.`);
+    return { success: true, staff: newMember };
+  };
+
+  // Owner / Admin: tambah, ubah, hapus layanan salon asli (terhubung ke Booking & POS)
+  const addService = (svcData) => {
+    if (userRole !== 'owner' && userRole !== 'admin') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat menambah layanan.');
+      return { success: false };
+    }
+    const name = String(svcData.name || '').trim();
+    const price = Math.max(0, Number(svcData.price) || 0);
+    if (!name || price <= 0) {
+      showToast('error', 'Data Layanan Tidak Valid', 'Nama layanan dan harga wajib diisi.');
+      return { success: false };
+    }
+    const newService = {
+      id: `srv-${Date.now()}`,
+      code: String(svcData.code || `SRV-${String(services.length + 1).padStart(2, '0')}`).trim().toUpperCase(),
+      name,
+      category: String(svcData.category || 'Treatment').trim(),
+      price,
+      duration: Math.max(15, Number(svcData.duration) || 45),
+      description: String(svcData.description || '').trim(),
+      materials: Array.isArray(svcData.materials) ? svcData.materials : []
+    };
+    setServices(prev => [newService, ...prev]);
+    showToast('success', 'Layanan Ditambahkan', `${name} kini tersedia di Price List, Booking, dan Kasir POS.`);
+    return { success: true, service: newService };
+  };
+
+  const updateService = (serviceId, updates) => {
+    if (userRole !== 'owner' && userRole !== 'admin') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat mengubah layanan.');
+      return { success: false };
+    }
+    setServices(prev => prev.map(s => (s.id === serviceId ? {
+      ...s,
+      ...updates,
+      price: updates.price !== undefined ? Math.max(0, Number(updates.price) || 0) : s.price,
+      duration: updates.duration !== undefined ? Math.max(15, Number(updates.duration) || 45) : s.duration
+    } : s)));
+    showToast('success', 'Layanan Diperbarui', 'Perubahan layanan berhasil disimpan.');
+    return { success: true };
+  };
+
+  const deleteService = (serviceId) => {
+    if (userRole !== 'owner') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat menghapus layanan.');
+      return { success: false };
+    }
+    setServices(prev => prev.filter(s => s.id !== serviceId));
+    showToast('info', 'Layanan Dihapus', 'Layanan telah dihapus dari daftar.');
+    return { success: true };
   };
 
   // Owner: tambah produk katalog (ritel perawatan rumah / bahan salon) + stok awal
@@ -1724,8 +1959,12 @@ export const AppProvider = ({ children }) => {
         staff,
         setStaff,
         updateStaff,
+        addStaff,
         services,
         setServices,
+        addService,
+        updateService,
+        deleteService,
         products,
         setProducts,
         addProduct,
@@ -1765,7 +2004,11 @@ export const AppProvider = ({ children }) => {
         loginAs,
         logout,
         activeTab,
-        setActiveTab,
+        setActiveTab: guardedSetActiveTab,
+        securityConfig,
+        securityLogs,
+        changeAccountPassword,
+        toggleStrictAuthMode,
         initialPOSCart,
         setInitialPOSCart,
         activeReceipt,
