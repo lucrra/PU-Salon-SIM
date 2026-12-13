@@ -108,7 +108,7 @@ export const POSModule = () => {
   const categories = [
     { id: 'all', label: 'Semua Item' },
     { id: 'services', label: 'Layanan Salon' },
-    { id: 'retail', label: 'Produk Ritel' },
+    { id: 'retail', label: 'Produk' },
     { id: 'barber', label: 'Barbershop' },
     { id: 'treatment', label: 'Treatment & Spa' },
   ];
@@ -337,7 +337,7 @@ export const POSModule = () => {
                   <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
                     item.type === 'service' ? 'bg-champagne-100 text-champagne-800' : 'bg-emerald-100 text-emerald-800'
                   }`}>
-                    {item.type === 'service' ? 'Layanan Salon' : 'Produk Ritel'}
+                    {item.type === 'service' ? 'Layanan Salon' : 'Produk'}
                   </span>
                   {item.duration && (
                     <span className="text-[10px] text-charcoal-400 font-medium">{item.duration} mnt</span>
