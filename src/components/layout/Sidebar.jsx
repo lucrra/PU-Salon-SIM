@@ -111,7 +111,7 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
               <div className="flex items-center gap-1.5 font-display font-extrabold text-[17px] tracking-tight text-charcoal-900">
                 PU SALON <Sparkles className="w-3.5 h-3.5 text-gold-500" />
               </div>
-              <p className="text-[9px] tracking-[0.22em] uppercase text-champagne-600 font-bold">& Barbershop Studio</p>
+              <p className="text-[9px] tracking-[0.22em] uppercase text-champagne-600 font-bold">& Barbershop</p>
             </div>
           </div>
           <button onClick={onClose} className="lg:hidden p-1.5 rounded-lg text-charcoal-400 hover:bg-ivory-200">

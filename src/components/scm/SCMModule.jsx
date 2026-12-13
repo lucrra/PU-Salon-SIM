@@ -2396,7 +2396,7 @@ export const SCMModule = () => {
       {documentModal && (
         <Modal
           title={`Dokumen Resmi: ${documentModal.type === 'transfer' ? 'Surat Jalan Transfer' : documentModal.type === 'gr' ? 'Goods Receipt' : 'Bukti Retur Pembelian'}`}
-          subtitle="Format cetak dokumen resmi operasional PU Salon & Barbershop Studio."
+          subtitle="Format cetak dokumen resmi operasional PU Salon & Barbershop."
           onClose={() => setDocumentModal(null)}
           wide
         >

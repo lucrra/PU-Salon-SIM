@@ -4,7 +4,7 @@
 export const PRICE_LIST_META = {
   title: 'Price List',
   brand: 'PU Salon & Barbershop',
-  tagline: 'Premium Beauty & Hair Care Studio',
+  tagline: 'Premium Beauty & Hair Care',
   updatedAt: '2026-11',
   instagram: 'pusalonandbarbershop',
   tiktok: 'pusalonandbarbershop',
@@ -186,7 +186,7 @@ export const PRICE_LIST_CATEGORIES = [
 export const SALON_GALLERY = [
   {
     src: 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=900&q=80',
-    title: 'Studio Hair Styling',
+    title: 'Hair Styling',
     caption: 'Suasana salon yang hangat & nyaman',
   },
   {

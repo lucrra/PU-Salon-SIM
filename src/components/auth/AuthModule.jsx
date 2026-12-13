@@ -66,7 +66,7 @@ export const AuthModule = () => {
             </div>
             <div>
               <div className="font-display text-xl font-bold tracking-tight">PU SALON</div>
-              <div className="text-[11px] uppercase tracking-[0.22em] text-pink-200">& Barbershop Studio</div>
+              <div className="text-[11px] uppercase tracking-[0.22em] text-pink-200">& Barbershop</div>
             </div>
           </div>
 

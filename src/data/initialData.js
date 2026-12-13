@@ -2,7 +2,7 @@
 
 export const SALON_PROFILE = {
   name: "PU Salon & Barbershop",
-  tagline: "Premium Beauty & Hair Care Studio",
+  tagline: "Premium Beauty & Hair Care",
   address: "Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275",
   phone: "0812-3456-7890",
   email: "halo@pusalon.co.id",
