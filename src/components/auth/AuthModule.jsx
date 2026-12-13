@@ -52,10 +52,7 @@ export const AuthModule = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full grid lg:grid-cols-[1.05fr_.95fr] bg-gradient-to-br from-champagne-50 via-ivory-100 to-blue-50 overflow-hidden">
-      {/* Dekorasi latar */}
-      <div className="pointer-events-none absolute -top-32 -right-24 w-[26rem] h-[26rem] rounded-full bg-gradient-to-br from-pink-300/40 via-champagne-300/30 to-transparent blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 -left-20 w-[24rem] h-[24rem] rounded-full bg-gradient-to-tr from-emerald-300/35 via-blue-200/40 to-transparent blur-3xl" />
+    <div className="relative min-h-screen w-full grid lg:grid-cols-[1.05fr_.95fr] bg-white overflow-hidden">
       {/* Left — visual */}
       <div className="relative hidden lg:block overflow-hidden">
         <img src={LOGIN_IMAGE} alt="PU Salon" className="absolute inset-0 w-full h-full object-cover" />
@@ -119,8 +116,6 @@ export const AuthModule = () => {
 
       {/* Right — form */}
       <div className="relative flex items-center justify-center p-6 sm:p-10">
-        <div className="pointer-events-none absolute -top-20 -right-12 w-80 h-80 rounded-full bg-gradient-to-br from-pink-200/60 via-champagne-200/50 to-transparent blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-12 w-80 h-80 rounded-full bg-gradient-to-tr from-emerald-200/50 via-blue-200/50 to-transparent blur-3xl" />
         <div className="relative z-10 w-full max-w-md animate-fadeUp">
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <div className="w-11 h-11 rounded-2xl bg-charcoal-950 ring-1 ring-charcoal-800 shadow-sm p-0.5 overflow-hidden">
