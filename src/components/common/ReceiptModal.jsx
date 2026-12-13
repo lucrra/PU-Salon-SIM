@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { Printer, X, CheckCircle, Share2, Sparkles, Scissors } from 'lucide-react';
+import { Printer, X, CheckCircle, Share2, Sparkles } from 'lucide-react';
 import { buildReceiptMessage, openWhatsApp } from '../../utils/whatsapp';
 
 export const ReceiptModal = () => {
@@ -42,9 +42,13 @@ export const ReceiptModal = () => {
         <div id="printable-receipt" className="p-4 bg-ivory-50 rounded-2xl border border-ivory-300 font-mono text-xs space-y-3">
           {/* Brand Header */}
           <div className="text-center space-y-1">
-            <div className="flex items-center justify-center gap-1 font-serif font-bold text-sm text-charcoal-900 tracking-wider">
-              <Scissors className="w-3.5 h-3.5" />
-              <span>PU SALON & BARBERSHOP</span>
+            <img
+              src="/logo.png"
+              alt="Logo PU Salon & Barbershop"
+              className="w-16 h-16 object-contain mx-auto"
+            />
+            <div className="font-serif font-bold text-sm text-charcoal-900 tracking-wider">
+              PU SALON &amp; BARBERSHOP
             </div>
             <p className="text-[10px] text-charcoal-500">{salonProfile.address}</p>
             <p className="text-[10px] text-charcoal-500">WA: {salonProfile.phone}</p>

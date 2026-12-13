@@ -118,21 +118,21 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
         </div>
 
         {/* Operating hours */}
-        <div className="mx-4 mb-4 rounded-2xl border border-ivory-300/80 bg-gradient-to-br from-ivory-50 to-ivory-100/60 p-3">
+        <div className="mx-4 mb-4 rounded-2xl border border-champagne-200 bg-gradient-to-br from-ivory-50 to-ivory-100/60 p-3 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-500 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-champagne-500" /> Jam Buka
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-charcoal-700 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-champagne-600" /> Jam Buka
             </span>
-            <span className={`chip px-2 py-0.5 border ${
+            <span className={`chip px-2 py-0.5 border font-extrabold shadow-sm ${
               isOpen
-                ? (isLastOrderTime ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200')
-                : 'bg-rose-50 text-rose-700 border-rose-200'
+                ? (isLastOrderTime ? 'bg-amber-500 text-white border-amber-600' : 'bg-emerald-600 text-white border-emerald-700')
+                : 'bg-rose-600 text-white border-rose-700'
             }`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? (isLastOrderTime ? 'bg-amber-500 animate-ping' : 'bg-emerald-500 animate-pulse') : 'bg-rose-500'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full bg-white ${isOpen ? (isLastOrderTime ? 'animate-ping' : 'animate-pulse') : ''}`} />
               {isOpen ? (isLastOrderTime ? 'Last Order' : 'Buka') : 'Tutup'}
             </span>
           </div>
-          <p className="text-[10px] text-charcoal-500 leading-snug mt-1.5">
+          <p className="text-xs font-semibold text-charcoal-600 leading-snug mt-2">
             {isMonday ? 'Senin · 11:00 — 16:00' : 'Selasa — Minggu · 11:00 — 21:00'}
           </p>
         </div>
