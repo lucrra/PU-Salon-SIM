@@ -621,7 +621,7 @@ export const DashboardModule = () => {
             {/* 3. Laba Bersih */}
             <div className="p-4 rounded-2xl bg-gradient-to-br from-champagne-50/80 via-white to-gold-50/40 border border-champagne-300 shadow-soft">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-champagne-800">
+                <span className="text-[11px] md:text-xs font-extrabold uppercase tracking-wide text-champagne-900">
                   Laba Bersih (Net Profit)
                 </span>
                 <div className="w-8 h-8 rounded-xl bg-champagne-100 text-champagne-700 flex items-center justify-center">
@@ -674,7 +674,7 @@ export const DashboardModule = () => {
                 Klik pada kartu bulan untuk melihat rincian keuangan periode tersebut.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-charcoal-600">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-charcoal-700">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Pemasukan
               </span>
@@ -759,7 +759,7 @@ export const DashboardModule = () => {
             </div>
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-ivory-200 text-[10px] font-bold uppercase tracking-wider text-charcoal-400">
+                <tr className="border-b border-ivory-200 text-[11px] font-extrabold uppercase tracking-wider text-charcoal-600">
                   <th className="py-2.5 px-3">Periode</th>
                   <th className="py-2.5 px-3 text-right">Pemasukan</th>
                   <th className="py-2.5 px-3 text-right">Pengeluaran</th>
@@ -860,9 +860,11 @@ export const DashboardModule = () => {
               )}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-ivory-200 flex items-center justify-between text-[10px] text-charcoal-500">
-              <span>Laba Bersih {activeMonthData ? activeMonthData.shortLabel : ''}:</span>
-              <span className="font-bold text-emerald-700 text-xs">
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-2.5">
+              <span className="text-xs font-extrabold text-charcoal-700">
+                Laba Bersih {activeMonthData ? activeMonthData.shortLabel : ''}:
+              </span>
+              <span className="font-display font-extrabold text-emerald-800 text-sm">
                 {activeMonthData ? formatIDR(activeMonthData.netProfit) : 'Rp 0'}
               </span>
             </div>

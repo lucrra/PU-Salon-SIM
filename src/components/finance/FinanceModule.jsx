@@ -155,8 +155,8 @@ export const FinanceModule = () => {
         {/* Net Profit */}
         <div className="bg-white p-5 rounded-3xl border border-ivory-300/80 shadow-soft flex items-center justify-between">
           <div>
-            <div className="text-xs font-semibold text-charcoal-400 uppercase tracking-wider">Laba Bersih (Net Profit)</div>
-            <div className={`text-2xl font-serif font-bold mt-1 ${netProfit >= 0 ? 'text-champagne-800' : 'text-rose-600'}`}>
+            <div className="text-xs font-extrabold text-charcoal-700 uppercase tracking-wider">Laba Bersih (Net Profit)</div>
+            <div className={`text-2xl font-serif font-extrabold mt-1 ${netProfit >= 0 ? 'text-champagne-800' : 'text-rose-600'}`}>
               Rp {netProfit.toLocaleString('id-ID')}
             </div>
             <div className="text-[11px] text-charcoal-500 font-medium">
