@@ -19,7 +19,6 @@ export const AuthModule = () => {
   const { login, loginAs, demoAccounts, salonProfile, securityConfig } = useApp();
   const isStrict = Boolean(securityConfig?.strictAuthMode);
   const salonAddress = salonProfile?.address || 'Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275';
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(salonAddress)}`;
   const [email, setEmail] = useState(isStrict ? '' : 'owner@pusalon.co.id');
   const [password, setPassword] = useState(isStrict ? '' : 'demo123');
   const [showPassword, setShowPassword] = useState(false);
@@ -266,22 +265,6 @@ export const AuthModule = () => {
               </div>
             )}
           </div>
-
-          <a
-            href={mapsUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-4 flex items-start gap-3 rounded-2xl border border-champagne-200/80 bg-white/85 backdrop-blur px-4 py-3 shadow-sm hover:shadow-md hover:border-champagne-300 transition group"
-          >
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-tr from-champagne-500 to-pink-400 text-white flex items-center justify-center shrink-0 shadow-glow-pink">
-              <MapPin className="w-4 h-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[10px] font-extrabold uppercase tracking-wider text-champagne-700">Lokasi PU Salon</span>
-              <span className="block text-[11px] font-semibold text-charcoal-700 leading-snug mt-0.5">{salonAddress}</span>
-            </span>
-            <ArrowRight className="w-4 h-4 text-charcoal-300 group-hover:text-champagne-600 shrink-0 mt-1 transition group-hover:translate-x-0.5" />
-          </a>
 
           <p className="text-center text-[10px] text-charcoal-400 mt-5">
             PU Salon & Barbershop ERP · © {new Date().getFullYear()} · Data simulasi tersimpan lokal di perangkat Anda
