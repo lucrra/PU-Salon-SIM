@@ -14,6 +14,7 @@
 const ALLOWED_KEYS = new Set([
   'staff',
   'services',
+  'priceCategoryImages',
   'products',
   'batches',
   'customers',

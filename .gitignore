@@ -16,3 +16,6 @@ dist-ssr
 *.keystore
 secrets/
 .secrets/
+
+# Artefak cache Vite
+vite.config.js.timestamp-*

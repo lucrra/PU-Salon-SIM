@@ -59,6 +59,8 @@ export const AppProvider = ({ children }) => {
 
   const [staff, setStaff] = useState(() => loadState('staff', INITIAL_STAFF));
   const [services, setServices] = useState(() => loadState('services', INITIAL_SERVICES));
+  // Gambar kustom per kategori buku menu (menimpa gambar bawaan price list).
+  const [priceCategoryImages, setPriceCategoryImages] = useState(() => loadState('priceCategoryImages', {}));
   const [products, setProducts] = useState(() => loadMergedState('products', INITIAL_PRODUCTS));
   const [batches, setBatches] = useState(() => loadMergedState('batches', INITIAL_BATCHES));
   const [customers, setCustomers] = useState(() => loadState('customers', INITIAL_CUSTOMERS));
@@ -209,7 +211,8 @@ export const AppProvider = ({ children }) => {
                 goodsReceipts,
                 stockTransfers,
                 stockAdjustments,
-                purchaseReturns
+                purchaseReturns,
+                priceCategoryImages
               }
             })
           });
@@ -232,6 +235,7 @@ export const AppProvider = ({ children }) => {
           if (remoteState.stockTransfers) setStockTransfers(remoteState.stockTransfers);
           if (remoteState.stockAdjustments) setStockAdjustments(remoteState.stockAdjustments);
           if (remoteState.purchaseReturns) setPurchaseReturns(remoteState.purchaseReturns);
+          if (remoteState.priceCategoryImages) setPriceCategoryImages(remoteState.priceCategoryImages);
         }
 
         if (!cancelled) {
@@ -290,6 +294,7 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { localStorage.setItem('pu_salon_security_logs', JSON.stringify(securityLogs)); }, [securityLogs]);
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
+  useEffect(() => { localStorage.setItem('pu_salon_priceCategoryImages', JSON.stringify(priceCategoryImages)); syncKeyToD1('priceCategoryImages', priceCategoryImages); }, [priceCategoryImages]);
   useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
   useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); syncKeyToD1('batches', batches); }, [batches]);
   useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); syncKeyToD1('customers', customers); }, [customers]);
@@ -757,6 +762,7 @@ export const AppProvider = ({ children }) => {
       code: String(svcData.code || `SRV-${String(services.length + 1).padStart(2, '0')}`).trim().toUpperCase(),
       name,
       category: String(svcData.category || 'Treatment').trim(),
+      image: String(svcData.image || '').trim(),
       price,
       duration: Math.max(15, Number(svcData.duration) || 45),
       description: String(svcData.description || '').trim(),
@@ -789,6 +795,30 @@ export const AppProvider = ({ children }) => {
     }
     setServices(prev => prev.filter(s => s.id !== serviceId));
     showToast('info', 'Layanan Dihapus', 'Layanan telah dihapus dari daftar.');
+    return { success: true };
+  };
+
+  // Owner / Admin: ganti atau reset gambar kategori buku menu.
+  const setPriceCategoryImage = (categoryId, image) => {
+    if (userRole !== 'owner' && userRole !== 'admin') {
+      showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat mengubah gambar menu.');
+      return { success: false };
+    }
+    const id = String(categoryId || '').trim();
+    if (!id) return { success: false };
+
+    setPriceCategoryImages(prev => {
+      const next = { ...prev };
+      const value = String(image || '').trim();
+      if (value) next[id] = value;
+      else delete next[id];
+      return next;
+    });
+    showToast(
+      'success',
+      'Gambar Menu Diperbarui',
+      String(image || '').trim() ? 'Gambar kategori berhasil diganti.' : 'Gambar kategori dikembalikan ke bawaan.'
+    );
     return { success: true };
   };
 
@@ -1965,6 +1995,8 @@ export const AppProvider = ({ children }) => {
         addService,
         updateService,
         deleteService,
+        priceCategoryImages,
+        setPriceCategoryImage,
         products,
         setProducts,
         addProduct,

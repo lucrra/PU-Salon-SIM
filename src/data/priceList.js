@@ -16,6 +16,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'hair-cut',
     code: '01',
     name: 'Hair Cut',
+    image: 'https://images.unsplash.com/photo-1519014816548-bf5fe059798b?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: 'Anak (< SMP)',
@@ -37,6 +38,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'creambath',
     code: '02',
     name: 'Creambath & Vit',
+    image: 'https://images.unsplash.com/photo-1600948836101-f9ffda59d250?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -51,6 +53,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'hairmask-keratin',
     code: '03',
     name: 'Hairmask Keratin',
+    image: 'https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -66,6 +69,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'semir-hitam',
     code: '04',
     name: 'Semir Hitam',
+    image: 'https://images.unsplash.com/photo-1527799820374-dcf8d9d4a388?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -82,6 +86,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'semir-warna',
     code: '05',
     name: 'Semir Warna',
+    image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -98,6 +103,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'semir-toning',
     code: '06',
     name: 'Semir Toning',
+    image: 'https://images.unsplash.com/photo-1562322140-8baeececf3df?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -114,6 +120,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'perming',
     code: '07',
     name: 'Perming',
+    image: 'https://images.unsplash.com/photo-1580618672591-eb180b1a973f?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -130,6 +137,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'smoothing',
     code: '08',
     name: 'Smoothing',
+    image: 'https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -145,6 +153,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'cuci-blow-catok',
     code: '09',
     name: 'Cuci Blow & Catok',
+    image: 'https://images.unsplash.com/photo-1599351431202-1e0f0137899a?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -158,6 +167,7 @@ export const PRICE_LIST_CATEGORIES = [
     id: 'rias-wajah',
     code: '10',
     name: 'Rias Wajah',
+    image: 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=900&q=80',
     groups: [
       {
         label: '',
@@ -207,6 +217,8 @@ export const SALON_GALLERY = [
 ];
 
 export const HERO_IMAGE = 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=1600&q=80';
+// Gambar cadangan untuk layanan yang belum punya foto sendiri.
+export const DEFAULT_SERVICE_IMAGE = 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=900&q=80';
 export const LOGIN_IMAGE = 'https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?auto=format&fit=crop&w=1400&q=80';
 export const PROMO_IMAGES = {
   hairSpa: 'https://images.unsplash.com/photo-1600948836101-f9ffda59d250?auto=format&fit=crop&w=800&q=80',
