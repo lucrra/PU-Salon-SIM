@@ -152,7 +152,7 @@ export const ReceiptModal = () => {
 
           {/* Footer note */}
           <div className="text-center space-y-1 text-[10px] text-charcoal-500 pt-1">
-            <p className="font-bold text-charcoal-700">Terima kasih sudah menjadi bagian dari keluarga PU Salon</p>
+            <p className="font-bold text-charcoal-700">Terima kasih sudah memilih PU Salon</p>
             <p>Sampai jumpa lagi!</p>
             <p>Wi-Fi: PUSalon_Guest / Sandi: pusalon2026</p>
             <p>Instagram: @pusalon.barbershop</p>
