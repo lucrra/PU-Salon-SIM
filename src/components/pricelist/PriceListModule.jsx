@@ -22,7 +22,9 @@ import {
   Camera,
   ImagePlus,
   Upload,
-  RotateCcw
+  RotateCcw,
+  BookOpen,
+  LayoutGrid
 } from 'lucide-react';
 import {
   PRICE_LIST_CATEGORIES,
@@ -33,6 +35,7 @@ import {
   priceLabel
 } from '../../data/priceList';
 import { compressImageFile } from '../../utils/imageUpload';
+import { BookMenu } from './BookMenu';
 
 const iconFor = (id) => {
   const map = {
@@ -81,6 +84,21 @@ export const PriceListModule = () => {
   } = useApp();
   const [active, setActive] = useState('all');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('pu_salon_pricelist_view') === 'book' ? 'book' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const changeView = (mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('pu_salon_pricelist_view', mode);
+    } catch {
+      /* localStorage tidak tersedia — abaikan */
+    }
+  };
   const [imageProcessing, setImageProcessing] = useState(false);
   const canManageServices = userRole === 'owner' || userRole === 'admin';
 
@@ -181,7 +199,7 @@ export const PriceListModule = () => {
     <div className="space-y-8">
       {/* Hero */}
       <section className="relative overflow-hidden rounded-[2rem] shadow-luxury">
-        <img src={HERO_IMAGE} alt="PU Salon Studio" className="absolute inset-0 w-full h-full object-cover" />
+        <img src={HERO_IMAGE} alt="PU Salon &amp; Barbershop" className="absolute inset-0 w-full h-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-r from-charcoal-950/90 via-charcoal-900/75 to-champagne-800/40" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_85%_20%,rgba(222,77,133,.35),transparent_45%),radial-gradient(circle_at_15%_90%,rgba(46,150,96,.32),transparent_45%)]" />
 
@@ -263,9 +281,41 @@ export const PriceListModule = () => {
             className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white/85 border border-ivory-300 text-xs text-charcoal-700 placeholder:text-charcoal-400 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300"
           />
         </div>
+
+        <div className="flex items-center gap-1 bg-white/85 border border-ivory-300 rounded-2xl p-1 shrink-0 w-fit">
+          <button
+            onClick={() => changeView('grid')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold transition ${
+              viewMode === 'grid' ? 'bg-charcoal-900 text-white shadow-sm' : 'text-charcoal-500 hover:text-charcoal-800'
+            }`}
+            title="Tampilan kartu"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Grid
+          </button>
+          <button
+            onClick={() => changeView('book')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold transition ${
+              viewMode === 'book' ? 'bg-gradient-to-r from-champagne-600 to-gold-600 text-white shadow-glow-pink' : 'text-charcoal-500 hover:text-charcoal-800'
+            }`}
+            title="Tampilan buku menu"
+          >
+            <BookOpen className="w-3.5 h-3.5" /> Buku
+          </button>
+        </div>
       </div>
 
       {/* Menu book */}
+      {viewMode === 'book' ? (
+        <BookMenu
+          categories={categories}
+          priceCategoryImages={priceCategoryImages}
+          canManage={canManageServices}
+          onImage={setPriceCategoryImage}
+          onPickImage={pickImageFile}
+          onBookNow={() => setActiveTab('booking')}
+          IconFor={iconFor}
+        />
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         {categories.map(cat => {
           const Icon = iconFor(cat.id);
@@ -378,8 +428,9 @@ export const PriceListModule = () => {
           );
         })}
       </div>
+      )}
 
-      {categories.length === 0 && (
+      {viewMode === 'grid' && categories.length === 0 && (
         <div className="surface p-10 text-center text-sm text-charcoal-500">
           Tidak ada layanan yang cocok dengan pencarian “{query}”.
         </div>
@@ -454,7 +505,7 @@ export const PriceListModule = () => {
               <Sparkles className="w-3.5 h-3.5" /> Galeri
             </span>
             <h2 className="font-display text-xl font-bold text-charcoal-900 mt-2">Momen di PU Salon</h2>
-            <p className="text-xs text-charcoal-500 mt-1">Lihat suasana studio, hasil styling, dan treatment favorit pelanggan.</p>
+            <p className="text-xs text-charcoal-500 mt-1">Lihat suasana salon, hasil styling, dan treatment favorit pelanggan.</p>
           </div>
           <button onClick={() => setActiveTab('booking')} className="btn-ghost self-start md:self-auto">
             Reservasi Kursi <ArrowRight className="w-4 h-4" />
