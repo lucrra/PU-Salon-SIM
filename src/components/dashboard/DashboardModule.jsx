@@ -79,6 +79,7 @@ export const DashboardModule = () => {
   const lowStockProducts = products.filter(p => p.currentStock <= p.minStock);
 
   const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const chartDays = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
@@ -136,7 +137,10 @@ export const DashboardModule = () => {
   });
 
   const chartSeries = [...chartDays, ...forecastDays];
-  const maxChartRevenue = Math.max(...chartSeries.map(d => d.total), 500000);
+  // Skala batang mengikuti nilai tertinggi yang sebenarnya (+12% ruang), bukan angka tetap.
+  const maxChartValue = Math.max(...chartSeries.map(d => d.total), 0);
+  const maxChartRevenue = maxChartValue > 0 ? maxChartValue * 1.12 : 1;
+  const maxForecast = Math.max(...forecastDays.map(d => d.total), 1);
   const predictedWeekly = forecastDays.reduce((sum, d) => sum + d.total, 0);
   const predictedDaily = Math.round(predictedWeekly / 7);
   const actualDailyAvg = Math.round(actualWeekly / 7);
@@ -887,9 +891,11 @@ export const DashboardModule = () => {
               </div>
             </div>
 
-            <div className="h-52 flex items-end gap-1.5 border-b border-ivory-200 px-1 pb-1">
+            <div className="h-60 flex items-end gap-1.5 border-b border-ivory-200 px-1 pb-1">
               {chartSeries.map((item, idx) => {
-                const heightPercent = maxChartRevenue > 0 ? Math.max(6, (item.total / maxChartRevenue) * 100) : 6;
+                const heightPercent = item.total > 0
+                  ? Math.min(100, Math.max(4, (item.total / maxChartRevenue) * 100))
+                  : 0;
                 const isToday = idx === 6;
                 const isForecast = !!item.isForecast;
                 const isFirstForecast = idx === 7;
@@ -968,6 +974,39 @@ export const DashboardModule = () => {
                     <span className="font-semibold text-charcoal-700">Proyeksi 30 Hari</span>
                     <span className="font-display font-extrabold gradient-text">{formatIDR(monthlyProjection)}</span>
                   </div>
+                </div>
+              </div>
+
+              {/* Rincian prediksi per hari */}
+              <div className="mt-3 rounded-2xl border border-ivory-300/80 overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2 bg-gradient-to-r from-violet-50 to-blue-50/60">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-violet-700">Rincian Prediksi 7 Hari</span>
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-charcoal-400">Estimasi</span>
+                </div>
+                <div className="divide-y divide-ivory-200">
+                  {forecastDays.map((d) => {
+                    const dt = new Date(`${d.date}T00:00:00`);
+                    const dateLabel = `${d.label}, ${dt.getDate()} ${monthsShort[dt.getMonth()]}`;
+                    const barPct = Math.min(100, Math.max(4, (d.total / maxForecast) * 100));
+                    return (
+                      <div key={d.date} className="px-4 py-2">
+                        <div className="flex items-center justify-between gap-3 text-[11px]">
+                          <span className="text-charcoal-500 font-medium">{dateLabel}</span>
+                          <span className="font-display font-bold text-charcoal-900">{formatIDR(d.total)}</span>
+                        </div>
+                        <div className="mt-1 h-1.5 rounded-full bg-ivory-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-violet-400 to-blue-400 transition-all duration-500"
+                            style={{ width: `${barPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between px-4 py-2.5 border-t border-ivory-200 bg-gradient-to-r from-violet-50/70 to-blue-50/50">
+                  <span className="text-[11px] font-bold text-charcoal-700">Total 7 Hari</span>
+                  <span className="font-display font-extrabold gradient-text">{formatIDR(predictedWeekly)}</span>
                 </div>
               </div>
 
