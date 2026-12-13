@@ -14,9 +14,11 @@ import { ProcurementModule } from './components/procurement/ProcurementModule';
 import { SCMModule } from './components/scm/SCMModule';
 import { UserManagementModule } from './components/users/UserManagementModule';
 import { PayrollModule } from './components/payroll/PayrollModule';
+import { AnalyticsModule } from './components/analytics/AnalyticsModule';
 import { ReceiptModal } from './components/common/ReceiptModal';
 import { LoadingScreen } from './components/common/LoadingScreen';
 import { canRoleAccessTab } from './utils/authSecurity';
+import { recordVisit } from './utils/visitAnalytics';
 import { CheckCircle2, AlertCircle, Info, ShieldAlert } from 'lucide-react';
 
 const SPLASH_HOLD = 1000; // splash tampil ±1 detik
@@ -47,6 +49,12 @@ const AppContent = () => {
 
     wasAuthenticated.current = isAuthenticated;
   }, [isAuthenticated]);
+
+  // Rekam kunjungan halaman untuk modul Analitik Website
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    recordVisit(activeTab);
+  }, [isAuthenticated, activeTab]);
 
   if (!isAuthenticated) {
     return (
@@ -97,6 +105,8 @@ const AppContent = () => {
         return <FinanceModule />;
       case 'payroll':
         return <PayrollModule />;
+      case 'analytics':
+        return <AnalyticsModule />;
       case 'procurement':
         return <ProcurementModule />;
       case 'users':

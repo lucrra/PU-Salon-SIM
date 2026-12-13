@@ -17,7 +17,8 @@ import {
   LogOut,
   X,
   ChevronRight,
-  Wallet
+  Wallet,
+  Activity
 } from 'lucide-react';
 
 export const Sidebar = ({ mobileOpen = false, onClose }) => {
@@ -38,6 +39,7 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
       label: 'Ringkasan',
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['owner', 'admin', 'staff'] },
+        { id: 'analytics', label: 'Analitik Website', icon: Activity, roles: ['owner', 'admin'] },
         { id: 'finance', label: 'Laporan Keuangan', icon: Coins, roles: ['owner'] },
         { id: 'payroll', label: 'Komisi & Gaji Staf', icon: Wallet, roles: ['owner'] },
       ],

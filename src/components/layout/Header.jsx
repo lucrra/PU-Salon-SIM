@@ -38,6 +38,7 @@ export const Header = ({ onOpenMenu }) => {
 
   const tabTitles = {
     dashboard: { title: 'Dashboard', subtitle: 'Ringkasan performa bisnis, pendapatan, dan aktivitas hari ini' },
+    analytics: { title: 'Analitik Website', subtitle: 'Durasi kunjungan, bounce rate, exit rate, konversi, dan alur navigasi' },
     booking: { title: 'Booking & Jadwal', subtitle: 'Kelola reservasi pelanggan dan ketersediaan staf' },
     pricelist: { title: 'Layanan & Price List', subtitle: 'Buku menu harga resmi seluruh layanan salon' },
     pos: { title: 'Transaksi (Kasir)', subtitle: 'Pembayaran cepat dengan Tunai & QRIS' },

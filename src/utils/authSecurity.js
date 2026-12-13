@@ -34,8 +34,8 @@ export const hashPassword = async (password, salt) => {
 };
 
 export const ROLE_ALLOWED_TABS = {
-  owner: ['dashboard', 'finance', 'payroll', 'booking', 'pricelist', 'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'],
-  admin: ['dashboard', 'booking', 'pricelist', 'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'],
+  owner: ['dashboard', 'analytics', 'finance', 'payroll', 'booking', 'pricelist', 'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'],
+  admin: ['dashboard', 'analytics', 'booking', 'pricelist', 'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'],
   staff: ['dashboard', 'booking', 'pricelist']
 };
 
