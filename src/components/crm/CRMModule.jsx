@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { buildCSV, maskAddress, maskBirthday, maskPhone } from '../../utils/privacy';
 import { buildCustomerPromoMessage, openWhatsApp } from '../../utils/whatsapp';
+import { FollowUpPanel } from './FollowUpPanel';
 
 const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
   try {
@@ -374,6 +375,9 @@ export const CRMModule = () => {
           </div>
         </div>
       )}
+
+      {/* Follow-up pelanggan pasif */}
+      <FollowUpPanel />
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
