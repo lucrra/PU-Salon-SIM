@@ -16,7 +16,7 @@ import {
   Edit2
 } from 'lucide-react';
 
-export const Header = ({ onOpenMenu }) => {
+export const Header = ({ onOpenMenu, onOpenSearch }) => {
   const {
     activeTab,
     setActiveTab,
@@ -111,14 +111,16 @@ export const Header = ({ onOpenMenu }) => {
           )}
 
           {/* Search */}
-          <div className="hidden lg:flex items-center gap-2 bg-white/80 pl-3 pr-2 py-2 rounded-2xl border border-ivory-300 w-52 focus-within:ring-4 focus-within:ring-champagne-200/50 focus-within:border-champagne-300 transition">
-            <Search className="w-3.5 h-3.5 text-charcoal-400" />
-            <input
-              placeholder="Cari"
-              className="bg-transparent text-xs text-charcoal-700 placeholder:text-charcoal-400 outline-none w-full"
-            />
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="hidden lg:flex items-center gap-2 bg-white/80 pl-3 pr-2 py-2 rounded-2xl border border-ivory-300 w-52 hover:border-champagne-300 hover:bg-white transition text-left"
+            aria-label="Pencarian cepat (Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-charcoal-400 shrink-0" />
+            <span className="text-xs text-charcoal-400 flex-1 truncate">Cari menu, pelanggan…</span>
             <kbd className="text-[9px] font-bold text-charcoal-400 bg-ivory-100 border border-ivory-300 rounded px-1.5 py-0.5">⌘K</kbd>
-          </div>
+          </button>
 
           {/* Notifications */}
           <div className="relative">

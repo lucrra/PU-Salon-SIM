@@ -15,6 +15,7 @@ import { SCMModule } from './components/scm/SCMModule';
 import { UserManagementModule } from './components/users/UserManagementModule';
 import { PayrollModule } from './components/payroll/PayrollModule';
 import { AnalyticsModule } from './components/analytics/AnalyticsModule';
+import { CommandPalette } from './components/layout/CommandPalette';
 import { ReceiptModal } from './components/common/ReceiptModal';
 import { LoadingScreen } from './components/common/LoadingScreen';
 import { canRoleAccessTab } from './utils/authSecurity';
@@ -27,6 +28,7 @@ const SPLASH_FADE = 200;  // fade ke dashboard
 const AppContent = () => {
   const { activeTab, setActiveTab, toast, isAuthenticated, userRole } = useApp();
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [splash, setSplash] = useState({ show: false, fading: false });
   const wasAuthenticated = useRef(isAuthenticated);
 
@@ -55,6 +57,19 @@ const AppContent = () => {
     if (!isAuthenticated) return;
     recordVisit(activeTab);
   }, [isAuthenticated, activeTab]);
+
+  // Pintasan papan perintah (Ctrl/Cmd + K)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onKeyDown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return (
@@ -121,7 +136,7 @@ const AppContent = () => {
       <Sidebar mobileOpen={mobileMenu} onClose={() => setMobileMenu(false)} />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <Header onOpenMenu={() => setMobileMenu(true)} />
+        <Header onOpenMenu={() => setMobileMenu(true)} onOpenSearch={() => setPaletteOpen(true)} />
         <main className="flex-1 overflow-y-auto scroll-thin">
           <div className="max-w-7xl mx-auto p-4 md:p-7">
             <div key={activeTab} className="animate-fadeUp">
@@ -132,6 +147,7 @@ const AppContent = () => {
       </div>
 
       <ReceiptModal />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <Toast toast={toast} />
       {splash.show && <LoadingScreen fading={splash.fading} />}
     </div>
