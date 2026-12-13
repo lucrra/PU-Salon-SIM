@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
+import { BackupPanel } from './BackupPanel';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -816,6 +817,9 @@ export const UserManagementModule = () => {
         </div>,
         document.body
       )}
+
+      {/* Cadangan & Pemulihan Data */}
+      <BackupPanel />
 
       {/* Pusat Keamanan Website, Password & Audit Log */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
