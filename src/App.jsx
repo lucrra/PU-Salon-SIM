@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -15,12 +15,38 @@ import { SCMModule } from './components/scm/SCMModule';
 import { UserManagementModule } from './components/users/UserManagementModule';
 import { PayrollModule } from './components/payroll/PayrollModule';
 import { ReceiptModal } from './components/common/ReceiptModal';
+import { LoadingScreen } from './components/common/LoadingScreen';
 import { canRoleAccessTab } from './utils/authSecurity';
 import { CheckCircle2, AlertCircle, Info, ShieldAlert } from 'lucide-react';
+
+const SPLASH_HOLD = 1000; // splash tampil ±1 detik
+const SPLASH_FADE = 200;  // fade ke dashboard
 
 const AppContent = () => {
   const { activeTab, setActiveTab, toast, isAuthenticated, userRole } = useApp();
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [splash, setSplash] = useState({ show: false, fading: false });
+  const wasAuthenticated = useRef(isAuthenticated);
+
+  // Tampilkan splash hanya sekali saat status login berubah false -> true
+  useEffect(() => {
+    if (!wasAuthenticated.current && isAuthenticated) {
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const hold = reduceMotion ? 120 : SPLASH_HOLD;
+
+      setSplash({ show: true, fading: false });
+      const fadeTimer = setTimeout(() => setSplash({ show: true, fading: true }), hold);
+      const hideTimer = setTimeout(() => setSplash({ show: false, fading: false }), hold + SPLASH_FADE);
+      wasAuthenticated.current = isAuthenticated;
+
+      return () => {
+        clearTimeout(fadeTimer);
+        clearTimeout(hideTimer);
+      };
+    }
+
+    wasAuthenticated.current = isAuthenticated;
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return (
@@ -97,6 +123,7 @@ const AppContent = () => {
 
       <ReceiptModal />
       <Toast toast={toast} />
+      {splash.show && <LoadingScreen fading={splash.fading} />}
     </div>
   );
 };

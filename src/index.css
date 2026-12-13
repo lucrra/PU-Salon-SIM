@@ -93,6 +93,35 @@
   @apply object-cover w-full h-full;
 }
 
+/* Transisi singkat setelah login berhasil */
+@keyframes splash-progress {
+  from { width: 6%; }
+  to { width: 100%; }
+}
+
+@keyframes splash-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.splash-progress {
+  animation: splash-progress 1s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+.splash-float {
+  animation: splash-float 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-progress {
+    animation-duration: 0.01ms;
+    width: 100%;
+  }
+  .splash-float {
+    animation: none;
+  }
+}
+
 /* Print styles for digital receipts */
 @media print {
   body * {
