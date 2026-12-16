@@ -22,6 +22,8 @@ import {
 } from '../data/initialData';
 import { getCustomerPoints, pointsForAmount, resolveTier } from '../utils/loyalty';
 import { canRoleAccessTab, generateSalt, hashPassword } from '../utils/authSecurity';
+import { applyFifoStockDeduction, computeWarehouseDeduction } from '../utils/inventoryFifo';
+import { executePosCheckout } from '../utils/posEngine';
 
 const AppContext = createContext();
 
@@ -1006,260 +1008,91 @@ export const AppProvider = ({ children }) => {
   // Mengembalikan detail alokasi agar mutasi stok SCM mencatat gudang asal.
   const deductWarehouseStock = (productId, qty) => {
     const product = products.find(p => p.id === productId);
-    const order = product && product.type === 'retail'
-      ? ['wh-retail', 'wh-main', 'wh-barber']
-      : ['wh-barber', 'wh-main', 'wh-retail'];
-
     const source = warehouseStockRef.current || warehouseStock;
-    const allocations = [];
-    let remaining = qty;
-
-    for (const wid of order) {
-      if (remaining <= 0) break;
-      const row = source.find(r => r.warehouseId === wid && r.productId === productId);
-      if (!row || row.qty <= 0) continue;
-      const take = Math.min(row.qty, remaining);
-      allocations.push({ warehouseId: wid, qty: take });
-      remaining -= take;
-    }
-
+    const { nextWarehouseStock, allocations, unallocated } = computeWarehouseDeduction(source, product, qty);
     if (allocations.length > 0) {
-      const next = source.map(row => {
-        const alloc = allocations.find(a => a.warehouseId === row.warehouseId);
-        if (!alloc || row.productId !== productId) return row;
-        return { ...row, qty: Math.max(0, row.qty - alloc.qty) };
-      });
-      warehouseStockRef.current = next;
-      setWarehouseStock(next);
+      warehouseStockRef.current = nextWarehouseStock;
+      setWarehouseStock(nextWarehouseStock);
     }
-
-    return { allocations, unallocated: remaining };
+    return { allocations, unallocated };
   };
 
   // 3. FIFO Inventory Deduction Engine
   const deductStockFIFO = (productId, qtyToDeduct, reference = 'POS', meta = {}) => {
-    let remainingToDeduct = qtyToDeduct;
-
-    // Find and sort product batches FIFO (earliest dateIn first)
-    const currentBatches = [...batches]
-      .filter(b => b.productId === productId && b.remainingQty > 0)
-      .sort((a, b) => new Date(a.dateIn) - new Date(b.dateIn));
-
-    let updatedBatches = [...batches];
-
-    for (let i = 0; i < currentBatches.length; i++) {
-      if (remainingToDeduct <= 0) break;
-      const b = currentBatches[i];
-      const deductFromThisBatch = Math.min(b.remainingQty, remainingToDeduct);
-
-      updatedBatches = updatedBatches.map(batchItem => {
-        if (batchItem.id === b.id) {
-          return {
-            ...batchItem,
-            remainingQty: batchItem.remainingQty - deductFromThisBatch
-          };
-        }
-        return batchItem;
-      });
-
-      remainingToDeduct -= deductFromThisBatch;
-    }
-
-    setBatches(updatedBatches);
-
-    // Update overall current stock on product
-    setProducts(prev => prev.map(prod => {
-      if (prod.id === productId) {
-        const newStock = Math.max(0, prod.currentStock - qtyToDeduct);
-        return { ...prod, currentStock: newStock };
-      }
-      return prod;
-    }));
-
-    // Update allocation per warehouse & capture the source warehouse(s)
-    const { allocations, unallocated } = deductWarehouseStock(productId, qtyToDeduct);
-
-    // Log movement(s) — satu baris per gudang asal agar audit SCM akurat
-    const product = products.find(p => p.id === productId);
-    const baseMovement = {
-      date: new Date().toISOString(),
+    const source = warehouseStockRef.current || warehouseStock;
+    const result = applyFifoStockDeduction({
+      batches,
+      products,
+      warehouseStock: source,
       productId,
-      productName: product ? product.name : 'Unknown Product',
-      type: 'out',
+      qtyToDeduct,
       reference,
-      channel: meta.channel || 'manual',
-      invoiceNo: meta.invoiceNo || null,
-      customerName: meta.customerName || null,
-      staffName: meta.staffName || null,
-      sourceId: meta.sourceId || null,
-      notes: meta.notes || `Pengurangan stok otomatis (${reference})`
-    };
+      meta
+    });
 
-    const movementRows = allocations.map(alloc => ({
-      ...baseMovement,
-      id: `mov-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-      qty: alloc.qty,
-      warehouseId: alloc.warehouseId
-    }));
-
-    if (unallocated > 0) {
-      movementRows.push({
-        ...baseMovement,
-        id: `mov-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-        qty: unallocated,
-        warehouseId: meta.warehouseId || null
-      });
+    setBatches(result.nextBatches);
+    setProducts(result.nextProducts);
+    if (result.allocations.length > 0) {
+      warehouseStockRef.current = result.nextWarehouseStock;
+      setWarehouseStock(result.nextWarehouseStock);
     }
-
-    if (movementRows.length === 0) {
-      movementRows.push({
-        ...baseMovement,
-        id: `mov-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-        qty: qtyToDeduct,
-        warehouseId: meta.warehouseId || null
-      });
+    if (result.movementRows.length > 0) {
+      setMovements(prev => [...result.movementRows, ...prev]);
     }
-
-    setMovements(prev => [...movementRows, ...prev]);
   };
 
   // 4. POS Transaction Checkout Engine
-  const processPOSTransaction = ({
-    appointmentId,
-    customerId,
-    customerName,
-    staffId,
-    staffName,
-    items,
-    subtotal,
-    discount,
-    discountReason,
-    total,
-    paymentMethod,
-    cashGiven,
-    change,
-    notes
-  }) => {
-    const invoiceNo = `INV-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${Math.floor(100 + Math.random() * 900)}`;
-    const nowIso = new Date().toISOString();
-    const todayDate = nowIso.slice(0, 10);
-
-    // Ringkasan integrasi CRM: poin & potensi kenaikan tier
-    const existingCustomer = customerId ? customers.find(c => c.id === customerId) : null;
-    const pointsEarned = existingCustomer ? pointsForAmount(total) : 0;
-    const tierBefore = existingCustomer ? (existingCustomer.tier || 'Standard') : null;
-    const tierAfter = existingCustomer
-      ? resolveTier((existingCustomer.totalSpent || 0) + total, tierBefore)
-      : null;
-    const tierUpgraded = Boolean(tierBefore && tierAfter && tierAfter !== tierBefore);
-
-    const newTransaction = {
-      id: `trx-${Date.now()}`,
-      invoiceNo,
-      date: nowIso,
-      customerId,
-      customerName: customerName || 'Pelanggan Umum (Walk-in)',
-      staffId,
-      staffName,
-      items,
-      subtotal,
-      discount: discount || 0,
-      discountReason: discountReason || '',
-      total,
-      paymentMethod,
-      paymentStatus: 'paid',
-      cashGiven: Number(cashGiven) || total,
-      change: Number(change) || 0,
-      pointsEarned,
-      tierBefore,
-      tierAfter,
-      tierUpgraded,
-      notes: notes || 'Transaksi kasir selesai'
-    };
-
-    // 1. Add Transaction
-    setTransactions(prev => [newTransaction, ...prev]);
-
-    // 2. Reduce Stock for Retail Items & Service Formula Materials (ERP -> SCM)
-    items.forEach(item => {
-      if (item.type === 'product') {
-        deductStockFIFO(item.id, item.qty, invoiceNo, {
-          channel: 'pos',
-          invoiceNo,
-          customerName: newTransaction.customerName,
-          staffName,
-          sourceId: newTransaction.id,
-          notes: `Penjualan POS ${invoiceNo} • ${newTransaction.customerName}`
-        });
-      } else if (item.type === 'service') {
-        const service = services.find(s => s.id === item.id);
-        if (service && service.materials) {
-          service.materials.forEach(mat => {
-            deductStockFIFO(mat.productId, mat.qty * item.qty, `${invoiceNo} (${service.name})`, {
-              channel: 'pos',
-              invoiceNo,
-              customerName: newTransaction.customerName,
-              staffName,
-              sourceId: newTransaction.id,
-              notes: `Pemakaian bahan ${service.name} • ${invoiceNo}`
-            });
-          });
-        }
-      }
+  const processPOSTransaction = (payload) => {
+    const result = executePosCheckout({
+      state: {
+        products,
+        batches,
+        warehouseStock: warehouseStockRef.current || warehouseStock,
+        services,
+        customers,
+        transactions,
+        financialRecords,
+        movements,
+        appointments
+      },
+      payload
     });
 
-    // 3. Connect to Financial Management (Auto Record Income)
-    const newFinanceRecord = {
-      id: `fin-${Date.now()}`,
-      type: 'income',
-      category: 'POS Sales',
-      description: `Pendapatan POS #${invoiceNo} (${items.length} item) - ${customerName}`,
-      amount: total,
-      date: todayDate,
-      paymentMethod: paymentMethod === 'qris' ? 'QRIS' : 'Tunai',
-      referenceId: newTransaction.id
-    };
+    const {
+      newTransaction,
+      newFinanceRecord,
+      nextBatches,
+      nextProducts,
+      nextWarehouseStock,
+      nextMovements,
+      nextCustomers,
+      nextAppointments
+    } = result;
+
+    setTransactions(prev => [newTransaction, ...prev]);
+    setBatches(nextBatches);
+    setProducts(nextProducts);
+    warehouseStockRef.current = nextWarehouseStock;
+    setWarehouseStock(nextWarehouseStock);
+    setMovements(nextMovements);
     setFinancialRecords(prev => [newFinanceRecord, ...prev]);
 
-    // 4. Update Customer History, Loyalty Points & Auto Tier in CRM
-    if (customerId) {
-      const nextCustomers = customers.map(c => {
-        if (c.id !== customerId) return c;
-        const nextSpent = (c.totalSpent || 0) + total;
-        const currentTier = c.tier || 'Standard';
-        return {
-          ...c,
-          visitCount: (c.visitCount || 0) + 1,
-          totalSpent: nextSpent,
-          loyaltyPoints: getCustomerPoints(c) + pointsEarned,
-          tier: resolveTier(nextSpent, currentTier),
-          lastVisit: todayDate,
-          lastTransactionId: newTransaction.id,
-          lastInvoiceNo: invoiceNo
-        };
-      });
+    if (payload.customerId) {
       setCustomers(nextCustomers);
       if (sheetsConfig?.autoSync && sheetsConfig?.webhookUrl) {
         syncCustomersToSheets(nextCustomers, { silent: true });
       }
     }
 
-    // 5. If linked to an appointment, mark it as completed
-    if (appointmentId) {
-      setAppointments(prev => prev.map(apt => {
-        if (apt.id === appointmentId) {
-          return { ...apt, status: 'completed' };
-        }
-        return apt;
-      }));
+    if (payload.appointmentId) {
+      setAppointments(nextAppointments);
     }
 
-    // 6. Set receipt modal
     setActiveReceipt(newTransaction);
-    const loyaltyNote = customerId
-      ? ` • +${pointsEarned} poin CRM${tierUpgraded ? ` • Naik ke ${tierAfter}` : ''}`
+    const loyaltyNote = payload.customerId
+      ? ` • +${newTransaction.pointsEarned} poin CRM${newTransaction.tierUpgraded ? ` • Naik ke ${newTransaction.tierAfter}` : ''}`
       : '';
-    showToast('success', 'Transaksi Selesai!', `Struk #${invoiceNo} berhasil diproses via ${paymentMethod.toUpperCase()}${loyaltyNote}`);
+    showToast('success', 'Transaksi Selesai!', `Struk #${newTransaction.invoiceNo} berhasil diproses via ${String(payload.paymentMethod || 'cash').toUpperCase()}${loyaltyNote}`);
     return newTransaction;
   };
 
