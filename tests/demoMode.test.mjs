@@ -48,5 +48,6 @@ test('all public demo fixtures are synthetic and contain no contact or account f
   assert.ok(data.payrollRecords.length > 0);
   assert.equal(data.sheetsConfig.webhookUrl, '');
   assert.equal(data.sheetsConfig.autoSync, false);
+  assert.ok(data.appointments.every((appointment) => appointment.code && Number.isFinite(appointment.totalAmount)));
   assert.ok(data.appointments.every((appointment) => appointment.customerName.includes('Contoh') || appointment.customerName.includes('Sampel')));
 });

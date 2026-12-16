@@ -49,8 +49,8 @@ export const createDemoData = () => {
   });
   const today = dateKey(new Date());
   const appointments = [
-    { id: 'demo-appointment-1', date: today, time: '13:00', startTime: '13:00', endTime: '13:45', customerName: 'Nadia Contoh', serviceNames: ['Signature Haircut'], staffId: staff[0].id, staffName: staff[0].name, status: 'confirmed' },
-    { id: 'demo-appointment-2', date: today, time: '15:00', startTime: '15:00', endTime: '16:00', customerName: 'Dimas Sampel', serviceNames: ['Relaxing Hair Spa'], staffId: staff[1].id, staffName: staff[1].name, status: 'pending' }
+    { id: 'demo-appointment-1', code: 'DEMO-APT-001', type: 'online', date: today, time: '13:00', startTime: '13:00', endTime: '13:45', totalAmount: 65000, customerName: 'Nadia Contoh', serviceNames: ['Signature Haircut'], staffId: staff[0].id, staffName: staff[0].name, status: 'confirmed' },
+    { id: 'demo-appointment-2', code: 'DEMO-APT-002', type: 'walk-in', date: today, time: '15:00', startTime: '15:00', endTime: '16:00', totalAmount: 125000, customerName: 'Dimas Sampel', serviceNames: ['Relaxing Hair Spa'], staffId: staff[1].id, staffName: staff[1].name, status: 'pending' }
   ];
   const finances = transactions.map((transaction, index) => ({
     id: `demo-finance-${index + 1}`,
@@ -89,8 +89,8 @@ export const createDemoData = () => {
     services,
     priceCategoryImages: {},
     products: [
-      { id: 'demo-product-1', name: 'Daily Styling Cream', type: 'retail', category: 'Hair Care', unit: 'pcs', buyPrice: 30000, sellPrice: 50000, currentStock: 18, minStock: 5 },
-      { id: 'demo-product-2', name: 'Botanical Hair Mask', type: 'retail', category: 'Hair Care', unit: 'pcs', buyPrice: 45000, sellPrice: 75000, currentStock: 3, minStock: 5 }
+      { id: 'demo-product-1', sku: 'DEMO-RET-001', name: 'Daily Styling Cream', type: 'retail', category: 'Hair Care', unit: 'pcs', buyPrice: 30000, sellPrice: 50000, currentStock: 18, minStock: 5 },
+      { id: 'demo-product-2', sku: 'DEMO-RET-002', name: 'Botanical Hair Mask', type: 'retail', category: 'Hair Care', unit: 'pcs', buyPrice: 45000, sellPrice: 75000, currentStock: 3, minStock: 5 }
     ],
     batches: [],
     customers,
