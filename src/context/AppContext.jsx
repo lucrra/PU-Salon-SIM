@@ -21,7 +21,7 @@ import {
   INITIAL_PURCHASE_RETURNS
 } from '../data/initialData';
 import { getCustomerPoints, pointsForAmount, resolveTier } from '../utils/loyalty';
-import { canRoleAccessTab, generateSalt, hashPassword } from '../utils/authSecurity';
+import { canRoleAccessTab } from '../utils/authSecurity';
 import { applyFifoStockDeduction, computeWarehouseDeduction } from '../utils/inventoryFifo';
 import { executePosCheckout } from '../utils/posEngine';
 
@@ -85,7 +85,7 @@ export const AppProvider = ({ children }) => {
 
   // Current User Role: 'owner' | 'admin' | 'staff'
   // Fallback ke hak terendah ('staff') agar sesi tanpa role tidak otomatis jadi Owner.
-  const [userRole, setUserRole] = useState(() => loadSession('role', 'staff'));
+  const [userRole, setUserRole] = useState('staff');
   const [activeStaffId, setActiveStaffId] = useState(() => loadSession('activeStaffId', 'stf-1'));
 
   // Profil Owner — dapat diubah sendiri oleh akun Owner
@@ -98,8 +98,9 @@ export const AppProvider = ({ children }) => {
   }));
 
   // Autentikasi (simulasi JWT login)
-  const [isAuthenticated, setIsAuthenticated] = useState(() => loadSession('authenticated', false));
-  const [currentUser, setCurrentUser] = useState(() => loadSession('currentUser', null));
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -125,18 +126,12 @@ export const AppProvider = ({ children }) => {
   const [shiftRecords, setShiftRecords] = useState(() => loadState('shift_records', []));
 
   // Security & Access Control state (disimpan lokal di perangkat)
-  const [securityConfig, setSecurityConfig] = useState(() => loadState('security_config', {
-    strictAuthMode: false,
-    accountSecrets: {},
-    loginAttempts: { count: 0, lockedUntil: 0 }
-  }));
-  const [securityLogs, setSecurityLogs] = useState(() => loadState('security_logs', []));
 
   // Cloudflare D1 sync state
   const [dbStatus, setDbStatus] = useState('offline'); // 'connecting' | 'connected' | 'offline'
   const dbHydratedRef = useRef(false);
-  // Token bearer dari worker (disimpan di sessionStorage, bukan localStorage)
-  const [authToken, setAuthToken] = useState(() => loadSession('authToken', null));
+  // Session marker only; the HttpOnly cookie is never exposed to JavaScript.
+  const [authToken, setAuthToken] = useState(() => loadSession('hasSession', false));
   const authTokenRef = useRef(authToken);
 
   // Notifications / Toast
@@ -151,15 +146,12 @@ export const AppProvider = ({ children }) => {
 
   useEffect(() => { authTokenRef.current = authToken; }, [authToken]);
 
-  const authHeaders = (extra = {}) => (
-    authTokenRef.current
-      ? { ...extra, Authorization: `Bearer ${authTokenRef.current}` }
-      : extra
-  );
+  const authHeaders = (extra = {}) => extra;
+
 
   // Sinkronkan satu key ke D1 hanya setelah hidrasi selesai & token tersedia.
   const syncKeyToD1 = (key, value) => {
-    if (!dbHydratedRef.current || !authTokenRef.current) return;
+    if (!dbHydratedRef.current || !authTokenRef.current || !['owner', 'admin'].includes(userRole)) return;
     fetch(`/api/state/${encodeURIComponent(key)}`, {
       method: 'PUT',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
@@ -177,10 +169,46 @@ export const AppProvider = ({ children }) => {
     }).catch(() => {});
   };
 
-  // Hidrasi dari D1 setelah login (token tersedia). Jika kosong, seed data awal.
-  // Catatan: role & activeStaffId tidak ikut disinkronkan (khusus sesi perangkat).
+  // Validate restored sessions against the server before treating them as authenticated.
   useEffect(() => {
     if (!authToken) {
+      setIsAuthenticated(false);
+      setCurrentUser(null);
+      setUserRole('staff');
+      setAuthReady(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    fetch('/api/auth/me', { cache: 'no-store', headers: authHeaders() })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error || `Authentication API ${res.status}`);
+        if (cancelled) return;
+        const user = data.user;
+        setCurrentUser(user);
+        setUserRole(user.role);
+        setActiveStaffId(user.staffId || 'stf-1');
+        if (user.role === 'staff') clearManagerDataFromStaffSession();
+        setIsAuthenticated(true);
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAuthToken(null);
+        setCurrentUser(null);
+        setUserRole('staff');
+        setIsAuthenticated(false);
+        setAuthReady(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [authToken]);
+
+  // Hidrasi dari D1 hanya setelah token server tervalidasi.
+  // Catatan: role & activeStaffId tidak ikut disinkronkan (khusus sesi perangkat).
+  useEffect(() => {
+    if (!authToken || !authReady) {
       dbHydratedRef.current = false;
       setDbStatus('offline');
       return undefined;
@@ -267,7 +295,7 @@ export const AppProvider = ({ children }) => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authToken]);
+  }, [authToken, authReady]);
 
   // Mode Privasi: default aktif. Data kontak & alamat pelanggan disamarkan.
   // Hanya Owner/Admin yang boleh menampilkan PII secara penuh.
@@ -295,6 +323,9 @@ export const AppProvider = ({ children }) => {
     ['role', 'activeStaffId', 'authenticated', 'currentUser'].forEach((key) => {
       localStorage.removeItem(`pu_salon_${key}`);
     });
+    localStorage.removeItem('pu_salon_security_config');
+    localStorage.removeItem('pu_salon_security_logs');
+    sessionStorage.removeItem('pu_salon_authToken');
   }, []);
 
   // Sync to localStorage (offline-first) & Cloudflare D1 (saat terautentikasi)
@@ -302,8 +333,6 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { localStorage.setItem('pu_salon_payroll_records', JSON.stringify(payrollRecords)); }, [payrollRecords]);
   useEffect(() => { localStorage.setItem('pu_salon_current_shift', JSON.stringify(currentShift)); }, [currentShift]);
   useEffect(() => { localStorage.setItem('pu_salon_shift_records', JSON.stringify(shiftRecords)); }, [shiftRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_security_config', JSON.stringify(securityConfig)); }, [securityConfig]);
-  useEffect(() => { localStorage.setItem('pu_salon_security_logs', JSON.stringify(securityLogs)); }, [securityLogs]);
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
   useEffect(() => { localStorage.setItem('pu_salon_priceCategoryImages', JSON.stringify(priceCategoryImages)); syncKeyToD1('priceCategoryImages', priceCategoryImages); }, [priceCategoryImages]);
@@ -329,33 +358,33 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { sessionStorage.setItem('pu_salon_authenticated', JSON.stringify(isAuthenticated)); }, [isAuthenticated]);
   useEffect(() => { sessionStorage.setItem('pu_salon_currentUser', JSON.stringify(currentUser)); }, [currentUser]);
   useEffect(() => {
-    if (authToken) sessionStorage.setItem('pu_salon_authToken', JSON.stringify(authToken));
-    else sessionStorage.removeItem('pu_salon_authToken');
+    if (authToken) sessionStorage.setItem('pu_salon_hasSession', 'true');
+    else sessionStorage.removeItem('pu_salon_hasSession');
   }, [authToken]);
   useEffect(() => { localStorage.setItem('pu_salon_ownerProfile', JSON.stringify(ownerProfile)); }, [ownerProfile]);
 
-  // Autentikasi — validasi kredensial demo lokal (offline-first) lalu tukar
-  // dengan bearer token dari worker bila tersedia. Tanpa worker, aplikasi tetap
-  // berjalan offline dan hanya memakai localStorage.
-  const demoAccounts = [
-    { id: 'owner', role: 'owner', name: 'Yuni Puspita', email: 'owner@pusalon.co.id', label: 'Owner / Pemilik', password: 'demo123' },
-    { id: 'admin', role: 'admin', name: 'Dian Kartika', email: 'admin@pusalon.co.id', label: 'Admin Salon', password: 'demo123' },
-    { id: 'staff', role: 'staff', name: 'Budi Santoso', email: 'staff@pusalon.co.id', label: 'Staf / Stylist', password: 'demo123' }
-  ];
-
-  const recordSecurityEvent = (eventType, detail, actor = '') => {
-    setSecurityLogs(prev => [{
-      id: `sec-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      timestamp: new Date().toISOString(),
-      eventType,
-      actor: actor || currentUser?.email || 'guest',
-      detail
-    }, ...prev].slice(0, 80));
+  const clearManagerDataFromStaffSession = () => {
+    setStaff([]);
+    setProducts([]);
+    setBatches([]);
+    setCustomers([]);
+    setAppointments([]);
+    setTransactions([]);
+    setSuppliers([]);
+    setPurchaseOrders([]);
+    setFinancialRecords([]);
+    setMovements([]);
+    setWarehouses([]);
+    setWarehouseStock([]);
+    setRequisitions([]);
+    setGoodsReceipts([]);
+    setStockTransfers([]);
+    setStockAdjustments([]);
+    setPurchaseReturns([]);
   };
 
   const guardedSetActiveTab = (nextTab) => {
     if (!canRoleAccessTab(userRole, nextTab)) {
-      recordSecurityEvent('unauthorized_access', `Percobaan akses menu "${nextTab}" ditolak untuk role ${userRole}.`);
       showToast('error', 'Akses Ilegal Diblokir', `Role ${userRole.toUpperCase()} tidak memiliki izin membuka menu tersebut.`);
       setActiveTab('dashboard');
       return;
@@ -364,102 +393,53 @@ export const AppProvider = ({ children }) => {
   };
 
   const login = async ({ email, password }) => {
-    const nowMs = Date.now();
-    const attempts = securityConfig?.loginAttempts || { count: 0, lockedUntil: 0 };
-    if (attempts.lockedUntil && attempts.lockedUntil > nowMs) {
-      const remainingSec = Math.ceil((attempts.lockedUntil - nowMs) / 1000);
-      recordSecurityEvent('login_blocked', `Login diblokir sementara (${remainingSec}s tersisa).`, email);
-      return {
-        success: false,
-        lockedUntil: attempts.lockedUntil,
-        message: `Terlalu banyak percobaan gagal. Coba lagi dalam ${remainingSec} detik.`
-      };
-    }
-
-    const account = demoAccounts.find(a => a.email.toLowerCase() === String(email || '').trim().toLowerCase());
-    let passwordValid = false;
-    const customSecret = account ? securityConfig?.accountSecrets?.[account.role] : null;
-
-    if (account) {
-      if (customSecret?.hash && customSecret?.salt) {
-        const computed = await hashPassword(password, customSecret.salt);
-        passwordValid = computed === customSecret.hash;
-      } else {
-        passwordValid = password === account.password;
-      }
-    }
-
-    if (!account || !passwordValid) {
-      const nextCount = (attempts.lockedUntil && attempts.lockedUntil <= nowMs ? 0 : (attempts.count || 0)) + 1;
-      const shouldLock = nextCount >= 5;
-      const lockedUntil = shouldLock ? nowMs + 60 * 1000 : 0;
-      setSecurityConfig(prev => ({
-        ...prev,
-        loginAttempts: { count: shouldLock ? 0 : nextCount, lockedUntil }
-      }));
-      recordSecurityEvent(
-        shouldLock ? 'lockout' : 'failed_login',
-        shouldLock
-          ? `Akun dikunci 60 detik setelah 5 percobaan gagal (${email || 'kosong'}).`
-          : `Percobaan login gagal ke-${nextCount}/5 (${email || 'kosong'}).`,
-        email
-      );
-      return {
-        success: false,
-        lockedUntil,
-        message: shouldLock
-          ? 'Terlalu banyak percobaan gagal (5x). Akses login dikunci 60 detik untuk keamanan.'
-          : `Email atau password tidak sesuai. (Percobaan ${nextCount}/5)`
-      };
-    }
-
-    setSecurityConfig(prev => ({
-      ...prev,
-      loginAttempts: { count: 0, lockedUntil: 0 }
-    }));
-    recordSecurityEvent('login_success', `Login berhasil sebagai ${account.role.toUpperCase()}.`, account.email);
-    setUserRole(account.role);
-    if (account.role === 'staff') setActiveStaffId('stf-1');
-    // Tulis eksplisit agar role tetap benar saat halaman di-refresh,
-    // meskipun nilai state tidak berubah dari sesi sebelumnya.
-    sessionStorage.setItem('pu_salon_role', JSON.stringify(account.role));
-    sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify(account.role === 'staff' ? 'stf-1' : activeStaffId));
-    const profile = account.role === 'owner'
-      ? {
-          name: ownerProfile.name || account.name,
-          email: ownerProfile.email || account.email,
-          phone: ownerProfile.phone || '',
-          avatar: ownerProfile.avatar || '',
-          label: ownerProfile.label || account.label
-        }
-      : { name: account.name, email: account.email, phone: '', avatar: '', label: account.label };
-    setCurrentUser({
-      ...profile,
-      role: account.role,
-      loginAt: new Date().toISOString()
-    });
-    setIsAuthenticated(true);
-    setPrivacyModeState(true);
-
-    // Tukar kredensial dengan bearer token worker (opsional).
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: account.email, password: account.password })
+        body: JSON.stringify({ email, password })
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAuthToken(data?.token || null);
-      } else {
-        setAuthToken(null);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { success: false, message: data?.error || 'Email atau password tidak sesuai.' };
       }
-    } catch {
-      setAuthToken(null);
+      setAuthToken(true);
+      setCurrentUser({ ...data.user, loginAt: new Date().toISOString() });
+      setUserRole(data.user.role);
+      setActiveStaffId(data.user.staffId || 'stf-1');
+      if (data.user.role === 'staff') clearManagerDataFromStaffSession();
+      setIsAuthenticated(true);
+      setAuthReady(true);
+      setPrivacyModeState(true);
+      showToast('success', 'Login Berhasil', `Selamat datang, ${data.user.name}!`);
+      return { success: true, user: data.user };
+    } catch (error) {
+      return {
+        success: false,
+        message: 'Server autentikasi tidak dapat dijangkau. Periksa koneksi dan coba lagi.'
+      };
     }
+  };
 
-    showToast('success', 'Login Berhasil', `Selamat datang kembali, ${profile.name}!`);
-    return { success: true, account };
+  const bootstrapOwner = async ({ name, email, password, bootstrapSecret }) => {
+    try {
+      const res = await fetch('/api/auth/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password, bootstrapSecret })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, message: data?.error || 'Inisialisasi Owner gagal.' };
+      setAuthToken(true);
+      setCurrentUser({ ...data.user, loginAt: new Date().toISOString() });
+      setUserRole(data.user.role);
+      setIsAuthenticated(true);
+      setAuthReady(true);
+      showToast('success', 'Owner Dibuat', 'Akun Owner berhasil diinisialisasi.');
+      return { success: true, user: data.user };
+    } catch {
+      return { success: false, message: 'Server autentikasi tidak dapat dijangkau.' };
+    }
   };
 
   // Owner: perbarui profil akun sendiri (nama, foto, kontak, jabatan)
@@ -467,90 +447,51 @@ export const AppProvider = ({ children }) => {
     const next = { ...ownerProfile, ...updates };
     setOwnerProfile(next);
     setCurrentUser(prev => prev && prev.role === 'owner'
-      ? { ...prev, name: next.name, email: next.email, phone: next.phone, avatar: next.avatar, label: next.label }
+      ? { ...prev, name: next.name, phone: next.phone, avatar: next.avatar, label: next.label }
       : prev
     );
     showToast('success', 'Profil Owner Diperbarui', `Nama tampilan kini: ${next.name}.`);
   };
 
-  const loginAs = (roleId) => {
-    if (securityConfig?.strictAuthMode) {
-      recordSecurityEvent('login_blocked', `Login cepat demo ditolak karena Mode Keamanan Ketat aktif.`, roleId);
-      return Promise.resolve({
-        success: false,
-        message: 'Mode Keamanan Ketat aktif. Silakan masukkan email dan password secara manual.'
+  const changeOwnPassword = async ({ currentPassword, newPassword }) => {
+    try {
+      const res = await fetch('/api/auth/password', {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ currentPassword, newPassword })
       });
-    }
-    if (securityConfig?.accountSecrets?.[roleId]) {
-      return Promise.resolve({
-        success: false,
-        message: `Akun ${roleId.toUpperCase()} sudah menggunakan password khusus. Silakan login manual.`
-      });
-    }
-    const account = demoAccounts.find(a => a.role === roleId) || demoAccounts[0];
-    return login({ email: account.email, password: account.password });
-  };
-
-  const changeAccountPassword = async ({ targetRole, currentPassword = '', newPassword }) => {
-    const roleKey = targetRole || userRole;
-    if (userRole !== 'owner' && roleKey !== userRole) {
-      showToast('error', 'Akses Ditolak', 'Anda hanya dapat mengubah password akun sendiri.');
-      return { success: false };
-    }
-    const trimmed = String(newPassword || '').trim();
-    if (trimmed.length < 6) {
-      showToast('error', 'Password Terlalu Pendek', 'Password baru minimal 6 karakter.');
-      return { success: false };
-    }
-
-    // Jika mengubah password sendiri, verifikasi password lama (kecuali Owner mereset akun lain)
-    if (roleKey === userRole) {
-      const existingSecret = securityConfig?.accountSecrets?.[roleKey];
-      const baseAcc = demoAccounts.find(a => a.role === roleKey);
-      let validOld = false;
-      if (existingSecret?.hash && existingSecret?.salt) {
-        validOld = (await hashPassword(currentPassword, existingSecret.salt)) === existingSecret.hash;
-      } else if (baseAcc) {
-        validOld = currentPassword === baseAcc.password;
-      }
-      if (!validOld) {
-        showToast('error', 'Password Lama Salah', 'Password saat ini tidak sesuai.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast('error', 'Password Tidak Diperbarui', data?.error || 'Permintaan ditolak.');
         return { success: false };
       }
+      logout('password_changed');
+      showToast('success', 'Password Diperbarui', 'Silakan masuk kembali menggunakan password baru.');
+      return { success: true };
+    } catch {
+      showToast('error', 'Server Tidak Tersedia', 'Password tidak dapat diperbarui. Coba lagi.');
+      return { success: false };
     }
-
-    const salt = generateSalt();
-    const hash = await hashPassword(trimmed, salt);
-    setSecurityConfig(prev => ({
-      ...prev,
-      accountSecrets: {
-        ...(prev.accountSecrets || {}),
-        [roleKey]: { salt, hash, updatedAt: new Date().toISOString() }
-      }
-    }));
-    recordSecurityEvent('password_changed', `Password akun ${roleKey.toUpperCase()} diperbarui.`);
-    showToast('success', 'Password Diperbarui', `Password untuk akun ${roleKey.toUpperCase()} kini diamankan dengan hash baru.`);
-    return { success: true };
   };
 
-  const toggleStrictAuthMode = (enabled) => {
-    if (userRole !== 'owner') {
-      showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat mengubah Mode Keamanan Ketat.');
-      return;
-    }
-    setSecurityConfig(prev => ({ ...prev, strictAuthMode: Boolean(enabled) }));
-    recordSecurityEvent(
-      'security_mode_changed',
-      `Mode Keamanan Ketat ${enabled ? 'DIAKTIFKAN (login cepat demo dinonaktifkan)' : 'DINONAKTIFKAN'}.`
-    );
-    showToast(
-      enabled ? 'success' : 'info',
-      enabled ? 'Mode Keamanan Ketat Aktif' : 'Mode Demo Diaktifkan',
-      enabled
-        ? 'Login cepat 1-klik dimatikan. Semua pengguna wajib memasukkan email & password.'
-        : 'Tombol akun demo di halaman login kembali ditampilkan.'
-    );
+  const requestAuthApi = async (path, method = 'GET', body) => {
+    const res = await fetch(path, {
+      method,
+      headers: body === undefined
+        ? authHeaders()
+        : authHeaders({ 'Content-Type': 'application/json' }),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `Authentication API ${res.status}`);
+    return data;
   };
+
+  const getAuthUsers = async () => (await requestAuthApi('/api/auth/users')).users || [];
+  const getSecurityAudit = async () => (await requestAuthApi('/api/auth/audit')).logs || [];
+  const createAuthUser = async (user) => requestAuthApi('/api/auth/users', 'POST', user);
+  const setAuthUserActive = async (id, isActive) =>
+    requestAuthApi(`/api/auth/users/${encodeURIComponent(id)}`, 'PATCH', { isActive });
 
   const logout = (reason) => {
     const idle = reason === 'idle';
@@ -559,12 +500,14 @@ export const AppProvider = ({ children }) => {
     setActiveTab('dashboard');
     setPrivacyModeState(true);
     setUserRole('staff');
-    setAuthToken(null);
+    setAuthToken(false);
+    setAuthReady(false);
     dbHydratedRef.current = false;
     setDbStatus('offline');
-    ['authenticated', 'currentUser', 'role', 'activeStaffId', 'authToken'].forEach((key) => {
+    ['authenticated', 'currentUser', 'role', 'activeStaffId', 'authToken', 'hasSession'].forEach((key) => {
       sessionStorage.removeItem(`pu_salon_${key}`);
     });
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     showToast(
       'info',
       'Sesi Berakhir',
@@ -1935,16 +1878,16 @@ export const AppProvider = ({ children }) => {
         dbStatus,
         ownerProfile,
         updateOwnerProfile,
-        demoAccounts,
         login,
-        loginAs,
+        bootstrapOwner,
         logout,
         activeTab,
         setActiveTab: guardedSetActiveTab,
-        securityConfig,
-        securityLogs,
-        changeAccountPassword,
-        toggleStrictAuthMode,
+        changeOwnPassword,
+        getAuthUsers,
+        getSecurityAudit,
+        createAuthUser,
+        setAuthUserActive,
         initialPOSCart,
         setInitialPOSCart,
         activeReceipt,

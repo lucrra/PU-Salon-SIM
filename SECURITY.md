@@ -7,8 +7,8 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 ## 1. Hasil audit singkat
 
 - **API key / secret:** tidak ditemukan API key, private key, token, atau kredensial lain yang ter-hardcode di source maupun riwayat git.
-- **Arsitektur:** frontend React (offline-first via `localStorage`) + Cloudflare Worker dengan database D1 untuk sinkronisasi state. Endpoint `/api/*` dilindungi bearer token bertanda tangan (lihat 2.5).
-- **Risiko utama:** data pelanggan (nama, nomor HP, alamat, tanggal lahir, catatan) disimpan plaintext dan disinkronkan ke D1; sesi login sebelumnya persisten tanpa batas waktu.
+- **Arsitektur:** frontend React + Cloudflare Worker/D1. Kredensial, role, dan status akun divalidasi di server.
+- **Risiko utama tersisa:** data pelanggan di D1 masih plaintext; penyimpanan lokal dan XSS tetap perlu ditangani sebelum produksi.
 
 ---
 
@@ -24,10 +24,13 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 
 ### 2.2 Sesi & autentikasi
 
-- Status login, role, staf aktif, dan profil sesi disimpan di **`sessionStorage`**, bukan `localStorage`. Sesi hilang saat tab/browser ditutup.
-- **Auto-logout setelah 30 menit tanpa aktivitas** (mouse, keyboard, sentuhan, scroll).
-- Token JWT palsu yang sebelumnya disimpan di browser sudah dihapus.
-- Kunci sesi lama di `localStorage` dibersihkan otomatis saat aplikasi dimuat.
+- Akun disimpan di tabel D1 `auth_users`; password di-hash memakai PBKDF2-HMAC-SHA256, salt acak per akun, dan 310.000 iterasi.
+- Tidak ada akun demo atau kata sandi bawaan. Akun Owner pertama dibuat melalui bootstrap satu kali yang memerlukan `BOOTSTRAP_SECRET`.
+- Sesi adalah token HMAC-SHA256 berumur 30 menit di cookie `HttpOnly`, `Secure`, `SameSite=Strict`, bukan token yang dapat dibaca JavaScript.
+- Setiap request memvalidasi status akun dan versi token ke D1. Menonaktifkan akun atau mengubah password membatalkan sesi sebelumnya.
+- Login gagal dibatasi per email; lima kegagalan mengunci akun selama 15 menit.
+- Frontend memvalidasi sesi melalui `/api/auth/me`; data role di browser tidak dipercaya sebagai otoritas.
+- Owner dapat membuat akun Admin/Staf, menonaktifkannya, mengubah password sendiri, dan melihat audit log D1. Password minimum 12 karakter.
 
 ### 2.3 Data sensitif pelanggan (PII)
 
@@ -48,36 +51,36 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 
 ### 2.5 API D1 (Cloudflare Worker)
 
-- `POST /api/auth/login` menukar kredensial demo dengan **bearer token HMAC-SHA256** (masa berlaku 12 jam) yang ditandatangani `AUTH_SECRET` milik server.
-- **Semua endpoint `/api/*` wajib token**, kecuali `/api/health` dan `/api/auth/login`. Tanpa token yang valid, `/api/state` mengembalikan **401 Unauthorized**.
-- `POST /api/state/bulk` dan `POST /api/state/reset` hanya untuk **Owner/Admin**; role Staf mendapat **403 Forbidden**.
-- Token disimpan di `sessionStorage` dan dihapus saat logout/auto-logout. Frontend tetap bisa dipakai offline (tanpa worker) memakai `localStorage`.
-- `role` dan `activeStaffId` **tidak** disinkronkan ke D1 karena bersifat sesi perangkat, sehingga sesi staf tidak menimpa role pengguna lain.
-- Set secret dengan `npx wrangler secret put AUTH_SECRET` (nilai acak panjang, mis. `openssl rand -hex 32`). Jangan pernah menaruhnya di `wrangler.jsonc`, `.env` yang ter-commit, atau frontend.
+- `POST /api/auth/login` hanya menerima akun yang tersimpan di D1; tidak ada kredensial demo.
+- Semua endpoint data memerlukan sesi cookie yang valid. `/api/health`, `/api/auth/status`, bootstrap awal, login, dan logout adalah endpoint publik dengan fungsi terbatas.
+- RBAC ditegakkan di Worker: Owner/Admin dapat mengelola operasi yang diizinkan; hanya Owner dapat reset database atau mengelola akun; Staf hanya dapat membaca jadwal miliknya tanpa nomor telepon/catatan pelanggan dan mengubah status booking miliknya.
+- Finance hanya dapat dibaca/ditulis Owner. Operasi POS dan stok hanya Owner/Admin.
+- Audit log login, bootstrap, pembuatan akun, perubahan status, reset, dan perubahan password disimpan di D1.
+- Jalankan migration `0003_server_auth.sql` atau biarkan Worker membuat tabel saat startup.
+- Set secret server dengan `npx wrangler secret put AUTH_SECRET` dan `npx wrangler secret put BOOTSTRAP_SECRET`. Gunakan nilai acak minimal 32 byte; jangan taruh di `wrangler.jsonc`, `.env` ter-commit, atau frontend.
+- Setelah Owner pertama berhasil dibuat, hapus secret bootstrap dengan `npx wrangler secret delete BOOTSTRAP_SECRET`.
 
 ---
 
 ## 3. Batasan penting
 
 - **Masking di sisi klien bukan batas keamanan.** Pengguna yang membuka DevTools tetap dapat membaca `localStorage`/state dan data D1 yang diterima. Masking hanya mencegah PII terlihat sekilas di layar.
-- **Akun demo bersifat publik** (`owner/admin/staff@pusalon.co.id` / `demo123`). Siapa pun yang tahu kredensial ini dapat memperoleh token dan membaca data D1. Jangan gunakan kredensial ini untuk data nyata.
-- **Token bearer disimpan di `sessionStorage`** sehingga rentan jika terjadi XSS; CSP ketat membantu tetapi bukan jaminan. Auth produksi harus memakai cookie `HttpOnly`.
 - Data pelanggan masih disimpan plaintext di perangkat dan di D1. Siapa pun yang memiliki akses ke browser/profil pengguna atau database dapat membacanya.
-- Belum ada audit log akses PII, enkripsi at-rest, atau persetujuan (consent) pelanggan.
+- Cookie mengurangi paparan token ke JavaScript, tetapi tidak menghilangkan risiko XSS/CSRF. CSP dan validasi origin tetap perlu ditinjau.
+- Belum ada enkripsi at-rest untuk PII, audit akses PII, atau persetujuan (consent) pelanggan.
+- Data legacy di `localStorage` tidak menjadi sumber otoritas untuk login. Login Staf menghapus cache data manajerial dari state browser; data server tetap otoritatif.
 
 ---
 
 ## 4. Checklist sebelum produksi
 
-1. Pindahkan seluruh data ke backend dengan autentikasi server-side (cookie `HttpOnly`, `Secure`, `SameSite`) dan otorisasi per-role.
-2. Terapkan enkripsi at-rest untuk kolom PII dan enkripsi in-transit (HTTPS wajib).
-3. Tambahkan audit log setiap kali PII dilihat, diubah, atau diekspor.
-4. Terapkan field-level access control: staf hanya melihat field yang diperlukan untuk tugasnya.
-5. Tambahkan persetujuan pelanggan (consent) dan mekanisme hapus data (right to erasure).
-6. Rotasi kredensial demo, aktifkan MFA untuk Owner/Admin, dan terapkan password policy.
-7. Jalankan `npm audit`, `npm run security:check`, dan secret scanning (mis. gitleaks) di CI.
-8. Tinjau ulang CSP setelah menambahkan layanan eksternal baru.
-9. Set `AUTH_SECRET` di Cloudflare Worker (`wrangler secret put AUTH_SECRET`) dan rotasi berkala; jangan pernah commit nilainya.
+1. Terapkan enkripsi at-rest untuk kolom PII dan HTTPS wajib.
+2. Tambahkan audit log setiap kali PII dilihat, diubah, atau diekspor.
+3. Terapkan persetujuan pelanggan (consent) dan mekanisme hapus data (right to erasure).
+4. Aktifkan MFA untuk Owner/Admin dan evaluasi rate limit login berbasis IP.
+5. Jalankan `npm audit`, `npm run security:check`, dan secret scanning di CI.
+6. Tinjau CSP setelah menambahkan layanan eksternal.
+7. Rotasi `AUTH_SECRET` berkala; rotasi membatalkan semua sesi aktif.
 
 ---
 

@@ -1,15 +1,5 @@
-// Cloudflare Worker — API state D1 dengan autentikasi bearer token.
-//
-// Model keamanan:
-// - Semua endpoint /api/* (kecuali /api/health dan /api/auth/login) WAJIB
-//   menyertakan header `Authorization: Bearer <token>`.
-// - Token ditandatangani HMAC-SHA256 memakai secret server `AUTH_SECRET`
-//   (set via `wrangler secret put AUTH_SECRET`), berlaku 12 jam.
-// - Endpoint bulk/reset hanya boleh diakses Owner/Admin.
-// - `role` dan `activeStaffId` TIDAK disinkronkan ke D1 karena bersifat sesi.
-//
-// Catatan: kredensial demo di bawah memang publik di frontend. Autentikasi ini
-// mencegah /api/state diakses tanpa token, BUKAN pengganti auth produksi.
+// Cloudflare Worker API with D1-backed authentication and server-side RBAC.
+
 
 import {
   RELATIONAL_DDL,
@@ -21,6 +11,19 @@ import {
   prepareUpsertTransaction,
   seedRelationalTables
 } from './d1Relational.js';
+import {
+  AUTH_DDL,
+  canAccessApi,
+  constantTimeSecretEqual,
+  filterStateForUser,
+  hashPassword,
+  isManager,
+  isOwner,
+  isValidEmail,
+  publicUser,
+  validatePassword,
+  verifyPassword
+} from './auth.js';
 
 const ALLOWED_KEYS = new Set([
   'staff',
@@ -44,23 +47,28 @@ const ALLOWED_KEYS = new Set([
   'purchaseReturns'
 ]);
 
-const DEMO_ACCOUNTS = {
-  'owner@pusalon.co.id': { role: 'owner', name: 'Yuni Puspita', password: 'demo123' },
-  'admin@pusalon.co.id': { role: 'admin', name: 'Dian Kartika', password: 'demo123' },
-  'staff@pusalon.co.id': { role: 'staff', name: 'Budi Santoso', password: 'demo123' }
-};
-
-const TOKEN_TTL_SECONDS = 12 * 60 * 60;
+const TOKEN_TTL_SECONDS = 30 * 60;
 const encoder = new TextEncoder();
+const hasStrongSecret = (secret) => typeof secret === 'string' && encoder.encode(secret).length >= 32;
 
-const jsonResponse = (data, status = 200) =>
+const jsonResponse = (data, status = 200, extraHeaders = {}) =>
   new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      ...extraHeaders
     }
   });
+
+const sessionCookie = (token, maxAge = TOKEN_TTL_SECONDS) =>
+  `__Host-pu_salon_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+
+const readSessionCookie = (request) => {
+  const cookie = request.headers.get('Cookie') || '';
+  const match = cookie.match(/(?:^|;\s*)__Host-pu_salon_session=([^;]+)/);
+  return match?.[1] || '';
+};
 
 const toBase64Url = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -95,17 +103,18 @@ async function signPayload(secret, payloadB64) {
   return toBase64Url(signature);
 }
 
-async function createToken(secret, { email, role }) {
+export async function createToken(secret, user) {
   const payloadB64 = encodeJson({
-    sub: email,
-    role,
+    sub: user.id,
+    role: user.role,
+    tv: Number(user.token_version) || 0,
     exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS
   });
   const signature = await signPayload(secret, payloadB64);
   return `${payloadB64}.${signature}`;
 }
 
-async function verifyToken(secret, token) {
+export async function verifyToken(secret, token) {
   if (!token || typeof token !== 'string') return null;
   const [payloadB64, signature] = token.split('.');
   if (!payloadB64 || !signature) return null;
@@ -121,7 +130,13 @@ async function verifyToken(secret, token) {
     if (!valid) return null;
 
     const payload = decodeJson(payloadB64);
-    if (!payload?.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (
+      typeof payload?.sub !== 'string' ||
+      !['owner', 'admin', 'staff'].includes(payload.role) ||
+      !Number.isInteger(payload.tv) ||
+      !Number.isInteger(payload.exp) ||
+      payload.exp <= Math.floor(Date.now() / 1000)
+    ) return null;
     return payload;
   } catch {
     return null;
@@ -146,7 +161,8 @@ async function ensureSchema(db) {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )
     `),
-    ...RELATIONAL_DDL.map((sql) => db.prepare(sql))
+    ...RELATIONAL_DDL.map((sql) => db.prepare(sql)),
+    ...AUTH_DDL.map((sql) => db.prepare(sql))
   ]);
 }
 
@@ -191,8 +207,6 @@ function buildStockDeductionStatements(db, stockDeductions = []) {
   return statements;
 }
 
-const isManager = (session) => session?.role === 'owner' || session?.role === 'admin';
-
 const filterEntries = (entries) => {
   const filtered = [];
   for (const [key, value] of Object.entries(entries || {})) {
@@ -212,6 +226,15 @@ export default {
       return new Response('Not Found', { status: 404 });
     }
 
+    const requestOrigin = request.headers.get('Origin');
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
+      requestOrigin &&
+      requestOrigin !== url.origin
+    ) {
+      return jsonResponse({ ok: false, error: 'Origin tidak diizinkan.' }, 403);
+    }
+
     if (!env.DB) {
       return jsonResponse({ ok: false, error: 'D1 database binding (DB) is not configured' }, 500);
     }
@@ -228,10 +251,71 @@ export default {
         });
       }
 
-      // Login — publik, menukar kredensial demo dengan bearer token bertanda tangan.
+      if (url.pathname === '/api/auth/status' && request.method === 'GET') {
+        await ensureSchema(env.DB);
+        const row = await env.DB.prepare('SELECT COUNT(*) AS userCount FROM auth_users').first();
+        return jsonResponse({
+          initialized: Number(row?.userCount) > 0,
+          bootstrapEnabled: hasStrongSecret(env.BOOTSTRAP_SECRET),
+          authConfigured: hasStrongSecret(env.AUTH_SECRET)
+        });
+      }
+
+      if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
+        return jsonResponse({ ok: true }, 200, { 'Set-Cookie': sessionCookie('', 0) });
+      }
+
+      // Bootstrap is available only until the first server-side account exists.
+      if (url.pathname === '/api/auth/bootstrap' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        if (!hasStrongSecret(env.AUTH_SECRET) || !hasStrongSecret(env.BOOTSTRAP_SECRET)) {
+          return jsonResponse({ ok: false, error: 'Konfigurasi bootstrap belum tersedia.' }, 503);
+        }
+        const count = await env.DB.prepare('SELECT COUNT(*) AS userCount FROM auth_users').first();
+        if (Number(count?.userCount) > 0) {
+          return jsonResponse({ ok: false, error: 'Akun Owner sudah diinisialisasi.' }, 409);
+        }
+        const body = await request.json().catch(() => ({}));
+        const suppliedSecret = String(body?.bootstrapSecret || '');
+        const email = String(body?.email || '').trim().toLowerCase();
+        const name = String(body?.name || '').trim();
+        const password = body?.password;
+        if (!constantTimeSecretEqual(suppliedSecret, env.BOOTSTRAP_SECRET)) {
+          return jsonResponse({ ok: false, error: 'Bootstrap secret tidak valid.' }, 401);
+        }
+        if (!isValidEmail(email) || !name || name.length > 120 || !validatePassword(password)) {
+          return jsonResponse({ ok: false, error: 'Nama, email, atau password tidak memenuhi kebijakan keamanan.' }, 400);
+        }
+        const user = {
+          id: crypto.randomUUID(),
+          email,
+          name,
+          role: 'owner',
+          staff_id: null,
+          token_version: 0
+        };
+        const credentials = await hashPassword(password);
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO auth_users (id, email, name, role, staff_id, password_salt, password_hash)
+             VALUES (?, ?, ?, 'owner', NULL, ?, ?)`
+          ).bind(user.id, user.email, user.name, credentials.salt, credentials.hash),
+          env.DB.prepare(
+            `INSERT INTO audit_logs (action, entity, details) VALUES ('BOOTSTRAP', 'auth_users', ?)`
+          ).bind(`Owner pertama dibuat: ${user.email}`)
+        ]);
+        const token = await createToken(env.AUTH_SECRET, user);
+        return jsonResponse(
+          { ok: true, user: publicUser(user), expiresIn: TOKEN_TTL_SECONDS },
+          201,
+          { 'Set-Cookie': sessionCookie(token) }
+        );
+      }
+
+      // Login only validates accounts stored in D1; no demo credentials are accepted.
       if (url.pathname === '/api/auth/login' && request.method === 'POST') {
         const secret = env.AUTH_SECRET;
-        if (!secret) {
+        if (!hasStrongSecret(secret)) {
           return jsonResponse(
             { ok: false, error: 'AUTH_SECRET belum dikonfigurasi di server.' },
             500
@@ -239,41 +323,219 @@ export default {
         }
         const body = await request.json().catch(() => ({}));
         const email = String(body?.email || '').trim().toLowerCase();
-        const password = String(body?.password || '');
-        const account = DEMO_ACCOUNTS[email];
-
-        if (!account || account.password !== password) {
+        const password = body?.password;
+        if (!isValidEmail(email) || typeof password !== 'string' || password.length > 128) {
           return jsonResponse({ ok: false, error: 'Email atau password tidak sesuai.' }, 401);
         }
-
-        const token = await createToken(secret, { email, role: account.role });
-        return jsonResponse({
-          ok: true,
-          token,
-          role: account.role,
-          user: { name: account.name, email, role: account.role },
-          expiresIn: TOKEN_TTL_SECONDS
-        });
+        await ensureSchema(env.DB);
+        const now = Math.floor(Date.now() / 1000);
+        const attempt = await env.DB
+          .prepare('SELECT failures, locked_until FROM auth_login_attempts WHERE email = ?')
+          .bind(email)
+          .first();
+        if (Number(attempt?.locked_until) > now) {
+          return jsonResponse({ ok: false, error: 'Terlalu banyak percobaan masuk. Coba lagi nanti.' }, 429);
+        }
+        const user = await env.DB
+          .prepare('SELECT * FROM auth_users WHERE email = ? AND is_active = 1')
+          .bind(email)
+          .first();
+        const passwordValid = user
+          ? await verifyPassword(password, user.password_salt, user.password_hash)
+          : false;
+        if (!passwordValid) {
+          await env.DB.prepare(
+            `INSERT INTO auth_login_attempts (email, failures, locked_until, updated_at)
+             VALUES (?, 1, 0, datetime('now'))
+             ON CONFLICT(email) DO UPDATE SET
+               failures = CASE
+                 WHEN auth_login_attempts.locked_until > 0 AND auth_login_attempts.locked_until <= ? THEN 1
+                 ELSE auth_login_attempts.failures + 1
+               END,
+               locked_until = CASE
+                 WHEN (CASE
+                   WHEN auth_login_attempts.locked_until > 0 AND auth_login_attempts.locked_until <= ? THEN 1
+                   ELSE auth_login_attempts.failures + 1
+                 END) >= 5 THEN ? + 900
+                 WHEN auth_login_attempts.locked_until > 0 AND auth_login_attempts.locked_until <= ? THEN 0
+                 ELSE auth_login_attempts.locked_until
+               END,
+               updated_at = datetime('now')`
+          ).bind(email, now, now, now, now).run();
+          await env.DB.prepare(
+            `INSERT INTO audit_logs (action, entity, details) VALUES ('LOGIN_FAILED', 'auth_users', ?)`
+          ).bind(`Percobaan login gagal: ${email}`).run();
+          const updated = await env.DB
+            .prepare('SELECT locked_until FROM auth_login_attempts WHERE email = ?')
+            .bind(email)
+            .first();
+          const locked = Number(updated?.locked_until) > now;
+          return jsonResponse(
+            { ok: false, error: locked ? 'Terlalu banyak percobaan masuk. Coba lagi nanti.' : 'Email atau password tidak sesuai.' },
+            locked ? 429 : 401
+          );
+        }
+        await env.DB.prepare('DELETE FROM auth_login_attempts WHERE email = ?').bind(email).run();
+        await env.DB.prepare(
+          `INSERT INTO audit_logs (action, entity, details) VALUES ('LOGIN', 'auth_users', ?)`
+        ).bind(`Login berhasil: ${user.email}`).run();
+        const token = await createToken(secret, user);
+        return jsonResponse(
+          { ok: true, user: publicUser(user), expiresIn: TOKEN_TTL_SECONDS },
+          200,
+          { 'Set-Cookie': sessionCookie(token) }
+        );
       }
 
-      // Seluruh endpoint lain wajib terautentikasi.
+      // All remaining API routes require a live account and a role-checked session.
       const secret = env.AUTH_SECRET;
-      if (!secret) {
+      if (!hasStrongSecret(secret)) {
         return jsonResponse(
           { ok: false, error: 'AUTH_SECRET belum dikonfigurasi di server.' },
           500
         );
       }
-      const authHeader = request.headers.get('Authorization') || '';
-      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const session = await verifyToken(secret, bearer);
+      const session = await verifyToken(secret, readSessionCookie(request));
       if (!session) {
         return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
+      }
+      await ensureSchema(env.DB);
+      const currentUser = await env.DB
+        .prepare('SELECT * FROM auth_users WHERE id = ? AND is_active = 1')
+        .bind(session.sub)
+        .first();
+      if (!currentUser || Number(currentUser.token_version) !== session.tv) {
+        return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
+      }
+      const principal = publicUser(currentUser);
+      if (!canAccessApi(currentUser, request.method, url.pathname)) {
+        return jsonResponse({ ok: false, error: 'Forbidden: role tidak memiliki izin untuk tindakan ini.' }, 403);
+      }
+
+      if (url.pathname === '/api/auth/me' && request.method === 'GET') {
+        return jsonResponse({ ok: true, user: principal });
+      }
+
+      if (url.pathname === '/api/auth/password' && request.method === 'PUT') {
+        const body = await request.json().catch(() => ({}));
+        if (
+          typeof body?.currentPassword !== 'string' ||
+          body.currentPassword.length > 128 ||
+          !validatePassword(body?.newPassword)
+        ) {
+          return jsonResponse({ ok: false, error: 'Password baru wajib memiliki 12–128 karakter.' }, 400);
+        }
+        const valid = await verifyPassword(
+          body.currentPassword,
+          currentUser.password_salt,
+          currentUser.password_hash
+        );
+        if (!valid) return jsonResponse({ ok: false, error: 'Password saat ini tidak sesuai.' }, 401);
+        const credentials = await hashPassword(body.newPassword);
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE auth_users SET password_salt = ?, password_hash = ?,
+             token_version = token_version + 1, updated_at = datetime('now') WHERE id = ?`
+          ).bind(credentials.salt, credentials.hash, currentUser.id),
+          env.DB.prepare(
+            `INSERT INTO audit_logs (action, entity, details) VALUES ('PASSWORD_CHANGE', 'auth_users', ?)`
+          ).bind(`Password diubah: ${currentUser.email}`)
+        ]);
+        return jsonResponse({ ok: true, message: 'Password diperbarui. Silakan masuk kembali.' });
+      }
+
+      if (url.pathname === '/api/auth/users' && request.method === 'GET') {
+        const { results } = await env.DB
+          .prepare('SELECT id, email, name, role, staff_id, is_active, created_at FROM auth_users ORDER BY created_at')
+          .all();
+        return jsonResponse({ ok: true, users: (results || []).map((user) => ({
+          ...publicUser(user),
+          isActive: Boolean(user.is_active),
+          createdAt: user.created_at
+        })) });
+      }
+
+      if (url.pathname === '/api/auth/audit' && request.method === 'GET') {
+        const { results } = await env.DB
+          .prepare(
+            `SELECT id, action, entity, details, created_at
+             FROM audit_logs ORDER BY id DESC LIMIT 50`
+          )
+          .all();
+        return jsonResponse({ ok: true, logs: results || [] });
+      }
+
+      if (url.pathname === '/api/auth/users' && request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const email = String(body?.email || '').trim().toLowerCase();
+        const name = String(body?.name || '').trim();
+        const role = body?.role;
+        const staffId = role === 'staff' ? String(body?.staffId || '').trim() : null;
+        if (
+          !isValidEmail(email) ||
+          !name ||
+          name.length > 120 ||
+          !['admin', 'staff'].includes(role) ||
+          (role === 'staff' && !staffId) ||
+          !validatePassword(body?.password)
+        ) {
+          return jsonResponse({ ok: false, error: 'Data akun tidak valid; password minimal 12 karakter.' }, 400);
+        }
+        const credentials = await hashPassword(body.password);
+        const userId = crypto.randomUUID();
+        try {
+          await env.DB.batch([
+            env.DB.prepare(
+              `INSERT INTO auth_users (id, email, name, role, staff_id, password_salt, password_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`
+            ).bind(userId, email, name, role, staffId, credentials.salt, credentials.hash),
+            env.DB.prepare(
+              `INSERT INTO audit_logs (action, entity, details) VALUES ('USER_CREATE', 'auth_users', ?)`
+            ).bind(`Akun ${role} dibuat oleh ${currentUser.email}`)
+          ]);
+        } catch (error) {
+          if (String(error?.message || '').toLowerCase().includes('unique')) {
+            return jsonResponse({ ok: false, error: 'Email tersebut sudah terdaftar.' }, 409);
+          }
+          throw error;
+        }
+        return jsonResponse({ ok: true, user: publicUser({ id: userId, email, name, role, staff_id: staffId }) }, 201);
+      }
+
+      const userActiveMatch = url.pathname.match(/^\/api\/auth\/users\/([^/]+)$/);
+      if (userActiveMatch && request.method === 'PATCH') {
+        const userId = decodeURIComponent(userActiveMatch[1]);
+        const body = await request.json().catch(() => ({}));
+        if (typeof body?.isActive !== 'boolean') {
+          return jsonResponse({ ok: false, error: 'isActive harus berupa boolean.' }, 400);
+        }
+        if (userId === currentUser.id && !body.isActive) {
+          return jsonResponse({ ok: false, error: 'Akun yang sedang digunakan tidak dapat dinonaktifkan.' }, 400);
+        }
+        const target = await env.DB.prepare('SELECT id, role FROM auth_users WHERE id = ?').bind(userId).first();
+        if (!target) return jsonResponse({ ok: false, error: 'Akun tidak ditemukan.' }, 404);
+        if (target.role === 'owner' && !body.isActive) {
+          const owners = await env.DB
+            .prepare(`SELECT COUNT(*) AS count FROM auth_users WHERE role = 'owner' AND is_active = 1`)
+            .first();
+          if (Number(owners?.count) <= 1) {
+            return jsonResponse({ ok: false, error: 'Owner aktif terakhir tidak dapat dinonaktifkan.' }, 409);
+          }
+        }
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE auth_users SET is_active = ?, token_version = token_version + 1,
+             updated_at = datetime('now') WHERE id = ?`
+          ).bind(body.isActive ? 1 : 0, userId),
+          env.DB.prepare(
+            `INSERT INTO audit_logs (action, entity, details) VALUES ('USER_STATUS', 'auth_users', ?)`
+          ).bind(`Status akun diperbarui oleh ${currentUser.email}`)
+        ]);
+        return jsonResponse({ ok: true, id: userId, isActive: body.isActive });
       }
 
       // Get all application state (gabungan app_state + 6 tabel relasional D1)
       if (url.pathname === '/api/state' && request.method === 'GET') {
-        await ensureSchema(env.DB);
         const { results } = await env.DB.prepare('SELECT key, value, updated_at FROM app_state').all();
         const state = {};
         const legacyRelational = {};
@@ -292,17 +554,23 @@ export default {
           }
         }
         const relationalState = await loadRelationalState(env.DB, legacyRelational);
-        return jsonResponse({ ok: true, state: { ...state, ...relationalState } });
+        return jsonResponse({
+          ok: true,
+          state: filterStateForUser({ ...state, ...relationalState }, currentUser)
+        });
       }
 
       // Bulk save / seed state — khusus Owner/Admin.
       if (url.pathname === '/api/state/bulk' && request.method === 'POST') {
-        if (!isManager(session)) {
+        if (!isManager(currentUser)) {
           return jsonResponse({ ok: false, error: 'Forbidden: hanya Owner/Admin.' }, 403);
         }
         await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
         const entries = filterEntries(body?.entries);
+        if (currentUser.role === 'admin' && entries.some(([key]) => key === 'finances')) {
+          return jsonResponse({ ok: false, error: 'Hanya Owner yang dapat mengubah data keuangan.' }, 403);
+        }
         const statements = [];
         const relationalEntries = {};
 
@@ -329,7 +597,7 @@ export default {
 
       // Reset state — khusus Owner/Admin.
       if (url.pathname === '/api/state/reset' && request.method === 'POST') {
-        if (!isManager(session)) {
+        if (!isOwner(currentUser)) {
           return jsonResponse({ ok: false, error: 'Forbidden: hanya Owner/Admin.' }, 403);
         }
         await ensureSchema(env.DB);
@@ -354,7 +622,7 @@ export default {
         statements.push(
           env.DB.prepare(
             `INSERT INTO audit_logs (action, entity, details) VALUES (?, ?, ?)`
-          ).bind('RESET', 'app_state', `Reset database oleh ${session.sub} (${session.role})`)
+          ).bind('RESET', 'app_state', `Reset database oleh ${currentUser.email} (${currentUser.role})`)
         );
 
         await env.DB.batch(statements);
@@ -393,11 +661,22 @@ export default {
 
       // Atomic Appointment Create / Upsert
       if (url.pathname === '/api/appointments' && request.method === 'POST') {
-        await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
-        const apt = body?.appointment;
+        const apt = { ...body?.appointment };
         if (!apt?.id) {
           return jsonResponse({ ok: false, error: 'Data appointment tidak valid.' }, 400);
+        }
+        if (currentUser.role === 'staff') {
+          if (!currentUser.staff_id || apt.staffId !== currentUser.staff_id) {
+            return jsonResponse({ ok: false, error: 'Staf hanya dapat membuat booking untuk dirinya sendiri.' }, 403);
+          }
+          const existing = await env.DB
+            .prepare('SELECT id FROM appointments WHERE id = ?')
+            .bind(apt.id)
+            .first();
+          if (existing) return jsonResponse({ ok: false, error: 'Booking sudah ada.' }, 409);
+          apt.customerPhone = '';
+          apt.notes = '';
         }
         await prepareUpsertAppointment(env.DB, apt).run();
         return jsonResponse({ ok: true, id: apt.id });
@@ -405,16 +684,32 @@ export default {
 
       // Atomic Appointment Status Update
       if (url.pathname.startsWith('/api/appointments/') && request.method === 'PATCH') {
-        await ensureSchema(env.DB);
         const id = decodeURIComponent(url.pathname.slice('/api/appointments/'.length));
         const body = await request.json().catch(() => ({}));
-        if (!id || !body?.status) {
+        const validStatuses = ['pending', 'confirmed', 'in_progress', 'completed', 'cancelled'];
+        if (!id || !validStatuses.includes(body?.status)) {
           return jsonResponse({ ok: false, error: 'ID dan status appointment wajib diisi.' }, 400);
         }
-        await env.DB
-          .prepare(`UPDATE appointments SET status = ?, updated_at = datetime('now') WHERE id = ?`)
-          .bind(body.status, id)
-          .run();
+        if (currentUser.role === 'staff') {
+          if (!currentUser.staff_id || !['in_progress', 'completed'].includes(body.status)) {
+            return jsonResponse({ ok: false, error: 'Staf hanya dapat memulai atau menyelesaikan layanan sendiri.' }, 403);
+          }
+          const result = await env.DB
+            .prepare(
+              `UPDATE appointments SET status = ?, updated_at = datetime('now')
+               WHERE id = ? AND staff_id = ? AND status IN ('pending', 'confirmed', 'in_progress')`
+            )
+            .bind(body.status, id, currentUser.staff_id)
+            .run();
+          if (!result?.meta?.changes) {
+            return jsonResponse({ ok: false, error: 'Booking tidak ditemukan atau bukan milik staf ini.' }, 404);
+          }
+        } else {
+          await env.DB
+            .prepare(`UPDATE appointments SET status = ?, updated_at = datetime('now') WHERE id = ?`)
+            .bind(body.status, id)
+            .run();
+        }
         return jsonResponse({ ok: true, id, status: body.status });
       }
 
@@ -546,6 +841,9 @@ export default {
         if (!ALLOWED_KEYS.has(key)) {
           return jsonResponse({ ok: false, error: `Invalid state key: ${key}` }, 400);
         }
+        if (key === 'finances' && !isOwner(currentUser)) {
+          return jsonResponse({ ok: false, error: 'Hanya Owner yang dapat mengubah data keuangan.' }, 403);
+        }
         const body = await request.json().catch(() => ({}));
         if (RELATIONAL_KEYS.has(key)) {
           await ensureSchema(env.DB);
@@ -565,7 +863,8 @@ export default {
 
       return jsonResponse({ ok: false, error: 'API endpoint not found' }, 404);
     } catch (err) {
-      return jsonResponse({ ok: false, error: err?.message || 'Internal server error' }, 500);
+      console.error('Worker API request failed', err);
+      return jsonResponse({ ok: false, error: 'Internal server error' }, 500);
     }
   }
 };

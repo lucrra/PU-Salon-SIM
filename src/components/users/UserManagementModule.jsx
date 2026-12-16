@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import { BackupPanel } from './BackupPanel';
@@ -18,7 +18,8 @@ import {
   KeyRound,
   ShieldAlert,
   History,
-  X
+  X,
+  UserPlus
 } from 'lucide-react';
 
 const initialsOf = (name = '') =>
@@ -62,12 +63,14 @@ export const UserManagementModule = () => {
     addStaff,
     ownerProfile,
     updateOwnerProfile,
+    currentUser,
     userRole,
     showToast,
-    securityConfig,
-    securityLogs,
-    changeAccountPassword,
-    toggleStrictAuthMode
+    changeOwnPassword,
+    getAuthUsers,
+    getSecurityAudit,
+    createAuthUser,
+    setAuthUserActive
   } = useApp();
 
   const isOwner = userRole === 'owner';
@@ -107,12 +110,38 @@ export const UserManagementModule = () => {
 
   // Password Change State
   const [pwdForm, setPwdForm] = useState({
-    targetRole: userRole,
     currentPassword: '',
     newPassword: '',
     confirmPassword: ''
   });
   const [savingPwd, setSavingPwd] = useState(false);
+  const [authUsers, setAuthUsers] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [authUserForm, setAuthUserForm] = useState({
+    name: '',
+    email: '',
+    role: 'staff',
+    staffId: staff[0]?.id || '',
+    password: ''
+  });
+  const [savingAuthUser, setSavingAuthUser] = useState(false);
+
+  const refreshAuthData = async () => {
+    try {
+      const [users, logs] = await Promise.all([
+        isOwner ? getAuthUsers() : Promise.resolve([]),
+        getSecurityAudit()
+      ]);
+      setAuthUsers(users);
+      setAuditLogs(logs);
+    } catch (error) {
+      showToast('error', 'Data Keamanan Gagal Dimuat', error.message);
+    }
+  };
+
+  useEffect(() => {
+    if (isOwner || userRole === 'admin') refreshAuthData();
+  }, [isOwner, userRole]);
 
   const handleAddStaffSubmit = (e) => {
     e.preventDefault();
@@ -128,14 +157,17 @@ export const UserManagementModule = () => {
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
+    if (pwdForm.newPassword.length < 12) {
+      showToast('error', 'Password Terlalu Pendek', 'Password baru minimal 12 karakter.');
+      return;
+    }
     if (pwdForm.newPassword !== pwdForm.confirmPassword) {
       showToast('error', 'Konfirmasi Tidak Cocok', 'Password baru dan konfirmasi password harus sama.');
       return;
     }
     setSavingPwd(true);
     try {
-      const res = await changeAccountPassword({
-        targetRole: pwdForm.targetRole,
+      const res = await changeOwnPassword({
         currentPassword: pwdForm.currentPassword,
         newPassword: pwdForm.newPassword
       });
@@ -144,6 +176,36 @@ export const UserManagementModule = () => {
       }
     } finally {
       setSavingPwd(false);
+    }
+  };
+
+  const handleCreateAuthUser = async (event) => {
+    event.preventDefault();
+    setSavingAuthUser(true);
+    try {
+      await createAuthUser(authUserForm);
+      showToast('success', 'Akun Dibuat', `Akun ${authUserForm.email} berhasil dibuat.`);
+      setAuthUserForm({
+        name: '',
+        email: '',
+        role: 'staff',
+        staffId: staff[0]?.id || '',
+        password: ''
+      });
+      await refreshAuthData();
+    } catch (error) {
+      showToast('error', 'Akun Gagal Dibuat', error.message);
+    } finally {
+      setSavingAuthUser(false);
+    }
+  };
+
+  const handleAuthUserStatus = async (account) => {
+    try {
+      await setAuthUserActive(account.id, !account.isActive);
+      await refreshAuthData();
+    } catch (error) {
+      showToast('error', 'Status Akun Gagal Diubah', error.message);
     }
   };
 
@@ -794,7 +856,7 @@ export const UserManagementModule = () => {
 
               <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[10px] text-emerald-800 flex items-start gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                <span>Perubahan langsung memperbarui identitas akun Owner di seluruh sistem.</span>
+                <span>Perubahan ini memperbarui profil tampilan Owner; email login dikelola terpisah sebagai akun server.</span>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-ivory-200">
@@ -821,163 +883,174 @@ export const UserManagementModule = () => {
       {/* Cadangan & Pemulihan Data */}
       <BackupPanel />
 
-      {/* Pusat Keamanan Website, Password & Audit Log */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Ganti Password & Mode Keamanan Ketat */}
         <div className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-6 space-y-5">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-charcoal-900 text-champagne-300 flex items-center justify-center shrink-0">
               <KeyRound className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-serif font-bold text-base text-charcoal-900">Keamanan &amp; Password Akun</h3>
+              <h3 className="font-serif font-bold text-base text-charcoal-900">Ubah Password Akun</h3>
               <p className="text-[11px] text-charcoal-500 mt-0.5">
-                Ganti password bawaan dengan password asli (di-hash SHA-256 + salt) agar hanya personel berwenang yang bisa masuk.
+                Password diverifikasi dan di-hash di server. Mengubah password akan mengakhiri semua sesi akun ini.
               </p>
             </div>
           </div>
-
-          {isOwner && (
-            <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
-              securityConfig?.strictAuthMode
-                ? 'bg-emerald-50 border-emerald-200'
-                : 'bg-amber-50 border-amber-200'
-            }`}>
-              <div className="text-xs">
-                <div className="font-bold text-charcoal-900">Mode Keamanan Ketat (Kunci Login Demo)</div>
-                <div className="text-[10px] text-charcoal-600 mt-0.5">
-                  {securityConfig?.strictAuthMode
-                    ? 'Aktif: Tombol login cepat 1-klik disembunyikan. Wajib email & password.'
-                    : 'Nonaktif: Tombol demo 1-klik masih terlihat di halaman login.'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => toggleStrictAuthMode(!securityConfig?.strictAuthMode)}
-                className={`shrink-0 px-3.5 py-2 rounded-xl text-[11px] font-bold transition-colors ${
-                  securityConfig?.strictAuthMode
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-charcoal-900 hover:bg-charcoal-800 text-ivory-50'
-                }`}
-              >
-                {securityConfig?.strictAuthMode ? 'Aktif (Matikan)' : 'Aktifkan Kunci'}
-              </button>
-            </div>
-          )}
-
           <form onSubmit={handlePasswordSubmit} className="space-y-3 text-xs">
-            {isOwner && (
-              <div>
-                <label className="block font-bold text-charcoal-700 mb-1">Target Akun</label>
-                <select
-                  value={pwdForm.targetRole}
-                  onChange={(e) => setPwdForm(p => ({ ...p, targetRole: e.target.value }))}
-                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl font-semibold"
-                >
-                  <option value="owner">Owner (owner@pusalon.co.id)</option>
-                  <option value="admin">Admin (admin@pusalon.co.id)</option>
-                  <option value="staff">Staf (staff@pusalon.co.id)</option>
-                </select>
-              </div>
-            )}
-
-            {pwdForm.targetRole === userRole && (
-              <div>
-                <label className="block font-bold text-charcoal-700 mb-1">Password Saat Ini</label>
-                <input
-                  type="password"
-                  value={pwdForm.currentPassword}
-                  onChange={(e) => setPwdForm(p => ({ ...p, currentPassword: e.target.value }))}
-                  placeholder="Masukkan password saat ini"
-                  className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
-                  required
-                />
-              </div>
-            )}
-
+            <label className="block">
+              <span className="block font-bold text-charcoal-700 mb-1">Password Saat Ini</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={pwdForm.currentPassword}
+                onChange={(e) => setPwdForm(p => ({ ...p, currentPassword: e.target.value }))}
+                className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                required
+              />
+            </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold text-charcoal-700 mb-1">Password Baru (min. 6 karakter)</label>
+              <label className="block">
+                <span className="block font-bold text-charcoal-700 mb-1">Password Baru (min. 12 karakter)</span>
                 <input
                   type="password"
-                  minLength={6}
+                  autoComplete="new-password"
+                  minLength={12}
                   value={pwdForm.newPassword}
                   onChange={(e) => setPwdForm(p => ({ ...p, newPassword: e.target.value }))}
-                  placeholder="Minimal 6 karakter"
                   className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
                   required
                 />
-              </div>
-              <div>
-                <label className="block font-bold text-charcoal-700 mb-1">Konfirmasi Password Baru</label>
+              </label>
+              <label className="block">
+                <span className="block font-bold text-charcoal-700 mb-1">Konfirmasi Password Baru</span>
                 <input
                   type="password"
-                  minLength={6}
+                  autoComplete="new-password"
+                  minLength={12}
                   value={pwdForm.confirmPassword}
                   onChange={(e) => setPwdForm(p => ({ ...p, confirmPassword: e.target.value }))}
-                  placeholder="Ulangi password baru"
                   className="w-full px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
                   required
                 />
-              </div>
+              </label>
             </div>
-
             <button
               type="submit"
               disabled={savingPwd}
               className="px-4 py-2.5 bg-charcoal-900 hover:bg-charcoal-800 text-ivory-50 font-bold rounded-xl text-xs transition-colors"
             >
-              {savingPwd ? 'Menyimpan...' : 'Simpan Password Baru'}
+              {savingPwd ? 'Menyimpan...' : 'Perbarui Password'}
             </button>
           </form>
         </div>
 
-        {/* Audit Log Aktivitas Keamanan */}
-        <div className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-6 space-y-4">
+        {isOwner && (
+          <div className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-6 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-champagne-100 text-champagne-700 flex items-center justify-center shrink-0">
+                <UserPlus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-serif font-bold text-base text-charcoal-900">Akun Login Sistem</h3>
+                <p className="text-[11px] text-charcoal-500 mt-0.5">Owner dapat membuat akun Admin atau Staf. Password tidak dapat dibaca kembali.</p>
+              </div>
+            </div>
+            <form onSubmit={handleCreateAuthUser} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <input
+                value={authUserForm.name}
+                onChange={(e) => setAuthUserForm(p => ({ ...p, name: e.target.value }))}
+                placeholder="Nama pengguna"
+                maxLength={120}
+                className="px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                required
+              />
+              <input
+                type="email"
+                value={authUserForm.email}
+                onChange={(e) => setAuthUserForm(p => ({ ...p, email: e.target.value }))}
+                placeholder="Email akun"
+                className="px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                required
+              />
+              <select
+                value={authUserForm.role}
+                onChange={(e) => setAuthUserForm(p => ({ ...p, role: e.target.value }))}
+                className="px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+              >
+                <option value="staff">Staf</option>
+                <option value="admin">Admin</option>
+              </select>
+              {authUserForm.role === 'staff' && (
+                <select
+                  value={authUserForm.staffId}
+                  onChange={(e) => setAuthUserForm(p => ({ ...p, staffId: e.target.value }))}
+                  className="px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl"
+                  required
+                >
+                  {staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                </select>
+              )}
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={authUserForm.password}
+                onChange={(e) => setAuthUserForm(p => ({ ...p, password: e.target.value }))}
+                placeholder="Password awal (min. 12 karakter)"
+                minLength={12}
+                className="px-3 py-2 bg-ivory-100 border border-ivory-300 rounded-xl sm:col-span-2"
+                required
+              />
+              <button
+                type="submit"
+                disabled={savingAuthUser || staff.length === 0}
+                className="px-4 py-2.5 bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold rounded-xl disabled:opacity-50 sm:col-span-2"
+              >
+                {savingAuthUser ? 'Membuat akun...' : 'Buat Akun'}
+              </button>
+            </form>
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {authUsers.map(account => (
+                <div key={account.id} className="flex items-center justify-between gap-3 rounded-xl border border-ivory-200 px-3 py-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-charcoal-800 truncate">{account.name} · {account.role}</div>
+                    <div className="text-charcoal-500 truncate">{account.email}</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={account.id === currentUser?.id || account.role === 'owner'}
+                    onClick={() => handleAuthUserStatus(account)}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 font-bold disabled:opacity-50 disabled:cursor-not-allowed ${account.isActive ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}
+                  >
+                    {account.role === 'owner' ? 'Owner Utama' : account.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                  </button>
+                </div>
+              ))}
+              {authUsers.length === 0 && <p className="text-xs text-charcoal-400">Belum ada akun tambahan.</p>}
+            </div>
+          </div>
+        )}
+
+        <div className="bg-white rounded-3xl border border-ivory-300/80 shadow-soft p-6 space-y-4 lg:col-span-2">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
               <History className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-serif font-bold text-base text-charcoal-900">Audit Log Akses &amp; Keamanan</h3>
-              <p className="text-[11px] text-charcoal-500 mt-0.5">
-                Rekaman login, percobaan gagal, blokir akses ilegal, dan perubahan password.
-              </p>
+              <h3 className="font-serif font-bold text-base text-charcoal-900">Audit Log Server</h3>
+              <p className="text-[11px] text-charcoal-500 mt-0.5">Catatan login, perubahan akun, reset, dan perubahan password dari database.</p>
             </div>
           </div>
-
           <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-            {(securityLogs || []).slice(0, 15).map(log => {
-              const isAlert = ['failed_login', 'lockout', 'login_blocked', 'unauthorized_access'].includes(log.eventType);
-              return (
-                <div
-                  key={log.id}
-                  className={`p-2.5 rounded-xl border text-[11px] flex items-start justify-between gap-2 ${
-                    isAlert ? 'bg-rose-50/70 border-rose-200' : 'bg-ivory-50 border-ivory-200'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-charcoal-900 flex items-center gap-1.5">
-                      {isAlert && <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
-                      <span className="truncate">{log.detail}</span>
-                    </div>
-                    <div className="text-[10px] text-charcoal-500 mt-0.5">
-                      Aktor: {log.actor} · {new Date(log.timestamp).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
-                    </div>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase shrink-0 ${
-                    isAlert ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
-                  }`}>
-                    {log.eventType.replace('_', ' ')}
-                  </span>
+            {auditLogs.map(log => (
+              <div key={log.id} className="p-2.5 rounded-xl border border-ivory-200 bg-ivory-50 text-[11px]">
+                <div className="font-bold text-charcoal-900">{log.action} · {log.entity}</div>
+                <div className="text-charcoal-600 mt-0.5">{log.details}</div>
+                <div className="text-[10px] text-charcoal-500 mt-0.5">
+                  {new Date(`${log.created_at}Z`).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
                 </div>
-              );
-            })}
-            {(!securityLogs || securityLogs.length === 0) && (
-              <div className="py-8 text-center text-xs text-charcoal-400">
-                Belum ada catatan aktivitas keamanan.
               </div>
-            )}
+            ))}
+            {auditLogs.length === 0 && <p className="py-6 text-center text-xs text-charcoal-400">Belum ada catatan audit server.</p>}
           </div>
         </div>
       </div>

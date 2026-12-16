@@ -94,10 +94,10 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - Pengaturan profil dan jadwal 3 staf salon.
 - Status kehadiran real-time (`Tersedia`, `Melayani`, `Libur`).
 - Pengaturan persentase komisi pengerjaan dan pelacak tamu harian.
-- Role Switcher interaktif untuk simulasi peran:
-  - **Owner**: Akses penuh ke seluruh fitur dan pembukuan laba rugi.
-  - **Admin**: Operasional harian kasir, booking, pelanggan, dan stok.
-  - **Staff**: Tampilan jadwal pengerjaan dan pembaruan status layanan.
+- Akun Owner dapat membuat akun Admin dan Staf; status dan role akun diverifikasi oleh Cloudflare Worker.
+- **Owner**: Akses penuh, pengelolaan akun, reset database, dan pembukuan.
+- **Admin**: Operasional kasir, booking, pelanggan, dan stok.
+- **Staf**: Hanya jadwal yang ditugaskan; tidak dapat mengakses API kasir atau stok.
 
 ---
 
@@ -106,7 +106,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - **Frontend & Fullstack**: React 18, Vite 5, Tailwind CSS 3
 - **Iconography**: Lucide React
 - **Palet Desain**: Warm Ivory (`#FAF8F5`), Champagne Beige/Gold (`#C5A880`, `#D4AF37`), Dark Charcoal (`#1C1B1F`), White
-- **Penyimpanan State**: Engine Relasional Reaktif dengan sinkronisasi `localStorage` (Persisten & Offline-First)
+- **Penyimpanan State**: Cloudflare D1 dengan cache lokal; login dan otorisasi memerlukan koneksi Worker.
 - **Bahasa & Lokalisasi**: 100% Bahasa Indonesia, Format Rupiah (`Rp`), Zona Waktu WIB
 
 ---
@@ -114,13 +114,30 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 ## 🔐 Keamanan Data
 
 - **Tidak ada API key di frontend.** Secret wajib disimpan di backend; hanya variabel `VITE_*` yang masuk ke bundle publik.
-- **Sesi login** disimpan di `sessionStorage` dan berakhir otomatis setelah 30 menit tanpa aktivitas.
+- **Autentikasi server-side**: password di-hash PBKDF2, sesi cookie `HttpOnly`/`Secure`/`SameSite=Strict`, berakhir maksimal 30 menit.
+- Tidak ada login demo atau password default. Akun Owner pertama dibuat melalui bootstrap secret sekali pakai; setelah itu secret bootstrap harus dihapus dari Worker.
+- RBAC diterapkan pada endpoint Worker; akun Staf hanya menerima jadwal miliknya tanpa nomor telepon atau catatan pelanggan.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
 - **Ekspor CSV** dilindungi dari formula injection.
 - **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json`.
 - Jalankan `npm run security:check` sebelum commit untuk memindai potensi secret.
 
 Detail lengkap, batasan, dan checklist produksi ada di [SECURITY.md](SECURITY.md).
+
+### Inisialisasi Cloudflare
+
+Setelah secret Worker dan database D1 dikonfigurasi, deploy aplikasi, buka halaman untuk membuat akun Owner pertama, lalu hapus secret bootstrap:
+
+```bash
+npx wrangler secret put AUTH_SECRET
+npx wrangler secret put BOOTSTRAP_SECRET
+npx wrangler d1 migrations apply pu-salon-db --remote
+npm run build
+npx wrangler deploy
+npx wrangler secret delete BOOTSTRAP_SECRET
+```
+
+Gunakan secret acak minimal 32 byte. Jangan menaruh secret di frontend, `.env` ter-commit, atau repository.
 
 ---
 
