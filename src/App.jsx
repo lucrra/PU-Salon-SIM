@@ -48,7 +48,7 @@ const DemoDashboard = () => {
         <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-champagne-200">Demo sistem salon</span>
         <h2 className="mt-2 font-display text-2xl md:text-3xl font-bold">Jelajahi alur PU Salon</h2>
         <p className="mt-2 max-w-2xl text-sm text-white/70">
-          Tampilan ini memakai data fiktif dan hanya-baca. Tidak terhubung ke data operasional atau menyimpan perubahan.
+          Tampilan ini memakai data fiktif. Perubahan selama demo hanya simulasi dan tidak disimpan ke data operasional.
         </p>
         <button
           onClick={() => setActiveTab('pricelist')}

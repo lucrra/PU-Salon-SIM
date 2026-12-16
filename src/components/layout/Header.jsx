@@ -48,6 +48,7 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
     procurement: { title: 'Pemasok & Purchase Order', subtitle: 'Pengadaan bahan ke pemasok resmi' },
     scm: { title: 'Gudang & Supply Chain', subtitle: 'Distribusi stok multi-gudang dan stock opname' },
     finance: { title: 'Laporan Keuangan', subtitle: 'Laba rugi, arus kas, dan rincian pendapatan' },
+    payroll: { title: 'Komisi & Gaji Staf', subtitle: 'Ringkasan komisi, jadwal, dan penggajian staf' },
     users: { title: 'Akun & Staf', subtitle: 'Jadwal kerja, komisi, dan hak akses (RBAC)' },
   };
 
