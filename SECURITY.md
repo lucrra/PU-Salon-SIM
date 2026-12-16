@@ -25,7 +25,8 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 ### 2.2 Sesi & autentikasi
 
 - Akun disimpan di tabel D1 `auth_users`; password di-hash memakai PBKDF2-HMAC-SHA256, salt acak per akun, dan 310.000 iterasi.
-- Tidak ada akun demo atau kata sandi bawaan. Akun Owner pertama dibuat melalui bootstrap satu kali yang memerlukan `BOOTSTRAP_SECRET`.
+- Kredensial demo publik hanya mengaktifkan state simulasi frontend dan tidak diterima oleh `POST /api/auth/login`. Semua modul demo memakai fixture fiktif yang hanya berada di memori browser; tidak ada penyimpanan lokal, sinkronisasi D1, atau sesi server.
+- Akun Owner pertama dibuat melalui bootstrap administratif satu kali yang memerlukan `BOOTSTRAP_SECRET`; secret tidak ditampilkan pada halaman publik.
 - Sesi adalah token HMAC-SHA256 berumur 30 menit di cookie `HttpOnly`, `Secure`, `SameSite=Strict`, bukan token yang dapat dibaca JavaScript.
 - Setiap request memvalidasi status akun dan versi token ke D1. Menonaktifkan akun atau mengubah password membatalkan sesi sebelumnya.
 - Login gagal dibatasi per email; lima kegagalan mengunci akun selama 15 menit.
@@ -51,7 +52,7 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 
 ### 2.5 API D1 (Cloudflare Worker)
 
-- `POST /api/auth/login` hanya menerima akun yang tersimpan di D1; tidak ada kredensial demo.
+- `POST /api/auth/login` hanya menerima akun yang tersimpan di D1; kredensial demo frontend tidak menghasilkan sesi atau melewati endpoint tersebut.
 - Semua endpoint data memerlukan sesi cookie yang valid. `/api/health`, `/api/auth/status`, bootstrap awal, login, dan logout adalah endpoint publik dengan fungsi terbatas.
 - RBAC ditegakkan di Worker: Owner/Admin dapat mengelola operasi yang diizinkan; hanya Owner dapat reset database atau mengelola akun; Staf hanya dapat membaca jadwal miliknya tanpa nomor telepon/catatan pelanggan dan mengubah status booking miliknya.
 - Finance hanya dapat dibaca/ditulis Owner. Operasi POS dan stok hanya Owner/Admin.

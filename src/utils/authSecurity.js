@@ -37,7 +37,10 @@ export const ROLE_ALLOWED_TABS = {
   owner: ['dashboard', 'analytics', 'finance', 'payroll', 'booking', 'pricelist', 'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'],
   admin: ['dashboard', 'analytics', 'booking', 'pricelist', 'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'],
   staff: ['dashboard', 'booking', 'pricelist'],
-  demo: ['dashboard', 'pricelist']
+  demo: [
+    'dashboard', 'analytics', 'finance', 'payroll', 'booking', 'pricelist',
+    'pos', 'crm', 'inventory', 'procurement', 'scm', 'users'
+  ]
 };
 
 export const PUBLIC_DEMO_CREDENTIALS = {

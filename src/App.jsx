@@ -144,7 +144,7 @@ const AppContent = () => {
 
   // Pintasan papan perintah (Ctrl/Cmd + K)
   useEffect(() => {
-    if (!isAuthenticated || isDemoMode) return;
+    if (!isAuthenticated) return;
     const onKeyDown = (event) => {
       if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'k') {
         event.preventDefault();
@@ -153,7 +153,7 @@ const AppContent = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAuthenticated, isDemoMode]);
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return (
@@ -224,7 +224,7 @@ const AppContent = () => {
         {isDemoMode && (
           <div className="shrink-0 flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] font-medium text-amber-900 md:px-8">
             <Eye className="h-4 w-4 shrink-0" />
-            Mode demo publik · data contoh fiktif · akses baca-saja
+            Mode demo publik · semua modul memakai data fiktif; perubahan hanya sementara
           </div>
         )}
         <main className="flex-1 overflow-y-auto scroll-thin">

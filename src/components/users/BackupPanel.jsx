@@ -36,10 +36,11 @@ const formatDate = (iso) => {
 };
 
 export const BackupPanel = () => {
-  const { canRevealPII, showToast } = useApp();
+  const { canRevealPII, isDemoMode, showToast } = useApp();
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState(() => {
+    if (isDemoMode || !canRevealPII) return null;
     try {
       const preview = buildBackup();
       return { keyCount: preview.keyCount, sizeBytes: preview.sizeBytes };

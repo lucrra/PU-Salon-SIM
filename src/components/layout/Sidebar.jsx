@@ -40,32 +40,32 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
       label: 'Ringkasan',
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['owner', 'admin', 'staff', 'demo'] },
-        { id: 'analytics', label: 'Analitik Website', icon: Activity, roles: ['owner', 'admin'] },
-        { id: 'finance', label: 'Laporan Keuangan', icon: Coins, roles: ['owner'] },
-        { id: 'payroll', label: 'Komisi & Gaji Staf', icon: Wallet, roles: ['owner'] },
+        { id: 'analytics', label: 'Analitik Website', icon: Activity, roles: ['owner', 'admin', 'demo'] },
+        { id: 'finance', label: 'Laporan Keuangan', icon: Coins, roles: ['owner', 'demo'] },
+        { id: 'payroll', label: 'Komisi & Gaji Staf', icon: Wallet, roles: ['owner', 'demo'] },
       ],
     },
     {
       label: 'Operasional',
       items: [
-        { id: 'booking', label: 'Booking & Jadwal', icon: CalendarDays, roles: ['owner', 'admin', 'staff'], badge: appointments.filter(a => a.status === 'pending').length },
+        { id: 'booking', label: 'Booking & Jadwal', icon: CalendarDays, roles: ['owner', 'admin', 'staff', 'demo'], badge: appointments.filter(a => a.status === 'pending').length },
         { id: 'pricelist', label: 'Layanan & Price List', icon: BookOpen, roles: ['owner', 'admin', 'staff', 'demo'] },
-        { id: 'pos', label: 'Transaksi (Kasir)', icon: ShoppingBag, roles: ['owner', 'admin'] },
-        { id: 'crm', label: 'Pelanggan', icon: Users, roles: ['owner', 'admin'] },
+        { id: 'pos', label: 'Transaksi (Kasir)', icon: ShoppingBag, roles: ['owner', 'admin', 'demo'] },
+        { id: 'crm', label: 'Pelanggan', icon: Users, roles: ['owner', 'admin', 'demo'] },
       ],
     },
     {
       label: 'Produk & Pemasok',
       items: [
-        { id: 'inventory', label: 'Produk & Stok', icon: Package, roles: ['owner', 'admin'], badge: products.filter(p => p.currentStock <= p.minStock).length, badgeColor: 'bg-rose-500' },
-        { id: 'procurement', label: 'Pemasok & PO', icon: Truck, roles: ['owner', 'admin'] },
-        { id: 'scm', label: 'Gudang (SCM)', icon: Warehouse, roles: ['owner', 'admin'], badge: requisitions.filter(r => r.status === 'pending').length },
+        { id: 'inventory', label: 'Produk & Stok', icon: Package, roles: ['owner', 'admin', 'demo'], badge: products.filter(p => p.currentStock <= p.minStock).length, badgeColor: 'bg-rose-500' },
+        { id: 'procurement', label: 'Pemasok & PO', icon: Truck, roles: ['owner', 'admin', 'demo'] },
+        { id: 'scm', label: 'Gudang (SCM)', icon: Warehouse, roles: ['owner', 'admin', 'demo'], badge: requisitions.filter(r => r.status === 'pending').length },
       ],
     },
     {
       label: 'Sistem',
       items: [
-        { id: 'users', label: 'Akun & Staf', icon: ShieldCheck, roles: ['owner', 'admin'] },
+        { id: 'users', label: 'Akun & Staf', icon: ShieldCheck, roles: ['owner', 'admin', 'demo'] },
       ],
     },
   ];

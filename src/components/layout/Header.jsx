@@ -105,25 +105,23 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
           </div>
 
           {/* Quick POS */}
-          {['owner', 'admin'].includes(userRole) && (
+          {['owner', 'admin', 'demo'].includes(userRole) && (
             <button onClick={() => setActiveTab('pos')} className="hidden sm:inline-flex btn-brand whitespace-nowrap">
               <PlusCircle className="w-4 h-4" /> <span className="hidden xl:inline">Pesanan Baru</span><span className="xl:hidden">Pesanan</span>
             </button>
           )}
 
           {/* Search */}
-          {!isDemoMode && (
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              className="hidden lg:flex items-center gap-2 bg-white/80 pl-3 pr-2 py-2 rounded-2xl border border-ivory-300 w-52 hover:border-champagne-300 hover:bg-white transition text-left"
-              aria-label="Pencarian cepat (Ctrl+K)"
-            >
-              <Search className="w-3.5 h-3.5 text-charcoal-400 shrink-0" />
-              <span className="text-xs text-charcoal-400 flex-1 truncate">Cari menu, pelanggan…</span>
-              <kbd className="text-[9px] font-bold text-charcoal-400 bg-ivory-100 border border-ivory-300 rounded px-1.5 py-0.5">⌘K</kbd>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="hidden lg:flex items-center gap-2 bg-white/80 pl-3 pr-2 py-2 rounded-2xl border border-ivory-300 w-52 hover:border-champagne-300 hover:bg-white transition text-left"
+            aria-label="Pencarian cepat (Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-charcoal-400 shrink-0" />
+            <span className="text-xs text-charcoal-400 flex-1 truncate">Cari menu, pelanggan…</span>
+            <kbd className="text-[9px] font-bold text-charcoal-400 bg-ivory-100 border border-ivory-300 rounded px-1.5 py-0.5">⌘K</kbd>
+          </button>
 
           {/* Notifications */}
           <div className="relative">

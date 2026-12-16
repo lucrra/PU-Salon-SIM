@@ -20,6 +20,7 @@ import {
 import {
   clearDemoVisits,
   computeVisitMetrics,
+  createDemoVisitEvents,
   ensureDemoVisits,
   formatDuration,
   formatPercent,
@@ -79,20 +80,26 @@ const BarSeries = ({ data }) => {
 };
 
 export const AnalyticsModule = () => {
-  const { transactions, appointments } = useApp();
+  const { transactions, appointments, isDemoMode } = useApp();
   const [rangeDays, setRangeDays] = useState(14);
   const [tick, setTick] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [demoEvents, setDemoEvents] = useState(() => createDemoVisitEvents());
 
   useEffect(() => {
+    if (isDemoMode) {
+      setDemoEvents(createDemoVisitEvents());
+      return;
+    }
     ensureDemoVisits({ days: 14 });
     setTick((value) => value + 1);
-  }, []);
+  }, [isDemoMode]);
 
+  const visitEvents = isDemoMode ? demoEvents : readVisitEvents();
   const metrics = useMemo(
-    () => computeVisitMetrics(readVisitEvents(), { days: rangeDays }),
+    () => computeVisitMetrics(visitEvents, { days: rangeDays }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rangeDays, tick]
+    [rangeDays, tick, visitEvents]
   );
 
   const operational = useMemo(() => {
@@ -118,14 +125,18 @@ export const AnalyticsModule = () => {
   const topExit = metrics.tabStats.reduce((best, row) => (row.pageExitRate > (best?.pageExitRate || -1) ? row : best), null);
 
   const handleClearDemo = () => {
-    clearDemoVisits();
-    setTick((value) => value + 1);
+    if (isDemoMode) setDemoEvents([]);
+    else {
+      clearDemoVisits();
+      setTick((value) => value + 1);
+    }
   };
 
   const handleReset = () => {
-    resetVisitLog();
+    if (isDemoMode) setDemoEvents([]);
+    else resetVisitLog();
     setConfirmReset(false);
-    setTick((value) => value + 1);
+    if (!isDemoMode) setTick((value) => value + 1);
   };
 
   return (

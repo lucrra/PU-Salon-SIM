@@ -34,7 +34,8 @@ export const BookingModule = () => {
     checkOperatingHours,
     userRole,
     activeStaffId,
-    privacyMode
+    privacyMode,
+    isDemoMode
   } = useApp();
 
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'calendar'
@@ -318,8 +319,9 @@ export const BookingModule = () => {
                             {apt.status !== 'completed' && apt.status !== 'cancelled' && (
                               <button
                                 onClick={() => openWhatsApp(apt.customerPhone, buildBookingReminderMessage(apt, salonProfile))}
+                                disabled={isDemoMode}
                                 className="p-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg transition-colors shrink-0"
-                                title="Kirim Pengingat Jadwal via WhatsApp"
+                                title={isDemoMode ? 'Pengiriman WhatsApp nonaktif dalam demo' : 'Kirim Pengingat Jadwal via WhatsApp'}
                               >
                                 <MessageCircle className="w-3 h-3" />
                               </button>

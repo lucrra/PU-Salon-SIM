@@ -52,8 +52,39 @@ export const createDemoData = () => {
     { id: 'demo-appointment-1', date: today, time: '13:00', startTime: '13:00', endTime: '13:45', customerName: 'Nadia Contoh', serviceNames: ['Signature Haircut'], staffId: staff[0].id, staffName: staff[0].name, status: 'confirmed' },
     { id: 'demo-appointment-2', date: today, time: '15:00', startTime: '15:00', endTime: '16:00', customerName: 'Dimas Sampel', serviceNames: ['Relaxing Hair Spa'], staffId: staff[1].id, staffName: staff[1].name, status: 'pending' }
   ];
+  const finances = transactions.map((transaction, index) => ({
+    id: `demo-finance-${index + 1}`,
+    type: 'income',
+    category: 'Transaksi POS',
+    description: `Pemasukan simulasi ${transaction.invoiceNo}`,
+    amount: transaction.total,
+    date: transaction.date.slice(0, 10),
+    paymentMethod: transaction.paymentMethod,
+    referenceId: transaction.id
+  }));
+  const periodMonth = today.slice(0, 7);
 
   return {
+    ownerProfile: { name: 'Pengelola Demo', label: 'Akun Demo', avatar: '' },
+    sheetsConfig: { sheetUrl: '', webhookUrl: '', autoSync: false, lastSyncedAt: null },
+    payrollRecords: [
+      {
+        id: 'demo-payroll-1',
+        staffId: staff[0].id,
+        staffName: staff[0].name,
+        periodMonth,
+        baseSalary: 1500000,
+        commissionAmount: 125000,
+        bonusAmount: 0,
+        deductionAmount: 0,
+        totalPaid: 1625000,
+        paidAt: `${today}T09:00:00`,
+        paidDate: today,
+        notes: 'Pembayaran gaji simulasi'
+      }
+    ],
+    currentShift: null,
+    shiftRecords: [],
     staff,
     services,
     priceCategoryImages: {},
@@ -65,6 +96,7 @@ export const createDemoData = () => {
     customers,
     appointments,
     transactions,
+    finances,
     suppliers: [],
     pos: [],
     finances: [],

@@ -198,11 +198,12 @@ export const AppProvider = ({ children }) => {
     if (isDemoMode) {
       setCurrentUser({
         id: 'public-demo-viewer',
-        email: 'visitor@example.invalid',
+        email: 'demo@pusalon.co.id',
         name: 'Pengunjung Demo',
         role: 'demo'
       });
       setUserRole('demo');
+      setActiveStaffId(data.staff[0]?.id || '');
       setIsAuthenticated(true);
       setAuthReady(false);
       setDbStatus('offline');
@@ -467,6 +468,14 @@ export const AppProvider = ({ children }) => {
     setAuthReady(false);
     setDbStatus('offline');
     setPrivacyModeState(true);
+    setOwnerProfile(data.ownerProfile);
+    setSheetsConfig(data.sheetsConfig);
+    setPayrollRecords(data.payrollRecords);
+    setCurrentShift(data.currentShift);
+    setShiftRecords(data.shiftRecords);
+    setSheetsSyncing(false);
+    setInitialPOSCart(null);
+    setActiveReceipt(null);
     setStaff(data.staff);
     setServices(data.services);
     setPriceCategoryImages(data.priceCategoryImages);
@@ -646,6 +655,10 @@ export const AppProvider = ({ children }) => {
 
   // Reset to demo data
   const resetAllData = () => {
+    if (isDemoMode) {
+      showToast('info', 'Mode Demo', 'Muat ulang sesi untuk mengembalikan seluruh data simulasi.');
+      return;
+    }
     setStaff(INITIAL_STAFF);
     setOwnerProfile({
       name: 'Yuni Puspita',
@@ -1729,9 +1742,9 @@ export const AppProvider = ({ children }) => {
   };
 
   const syncCustomersToSheets = async (customersList = null, { silent = false } = {}) => {
-    if (!canRevealPII) {
+    if (isDemoMode || !canRevealPII) {
       if (!silent) {
-        showToast('error', 'Akses Ditolak', 'Hanya Owner atau Admin yang dapat menyinkronkan data pelanggan.');
+        showToast('error', 'Akses Ditolak', 'Sinkronisasi eksternal tidak tersedia untuk akun demo.');
       }
       return { success: false };
     }
@@ -1851,7 +1864,7 @@ export const AppProvider = ({ children }) => {
     deductionAmount = 0,
     notes = ''
   }) => {
-    if (userRole !== 'owner') {
+    if (userRole !== 'owner' && !(isDemoMode && userRole === 'demo')) {
       showToast('error', 'Akses Ditolak', 'Hanya Owner yang dapat memproses pembayaran gaji & komisi.');
       return { success: false };
     }

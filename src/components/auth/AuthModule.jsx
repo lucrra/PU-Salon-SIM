@@ -16,12 +16,10 @@ import { LOGIN_IMAGE } from '../../data/priceList';
 import { isPublicDemoLogin, PUBLIC_DEMO_CREDENTIALS } from '../../utils/authSecurity';
 
 export const AuthModule = () => {
-  const { login, bootstrapOwner, enterDemoMode, salonProfile } = useApp();
+  const { login, enterDemoMode, salonProfile } = useApp();
   const salonAddress = salonProfile?.address || 'Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [bootstrapSecret, setBootstrapSecret] = useState('');
   const [authStatus, setAuthStatus] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -57,11 +55,8 @@ export const AuthModule = () => {
       const isDemoLogin = isPublicDemoLogin(email, password);
       const res = isDemoLogin
         ? await enterDemoMode()
-        : authStatus?.initialized
-          ? await login({ email, password })
-          : await bootstrapOwner({ name, email, password, bootstrapSecret });
+        : await login({ email, password });
       if (!res.success) setError(res.message);
-      else if (!isDemoLogin && !authStatus?.initialized) setAuthStatus({ ...authStatus, initialized: true });
     } catch {
       setError('Terjadi kesalahan saat menghubungi server. Silakan coba lagi.');
     } finally {
@@ -152,43 +147,13 @@ export const AuthModule = () => {
               <span className="chip bg-gradient-to-r from-champagne-100 to-pink-100 text-champagne-700 border border-champagne-200 mb-2.5">
                 <Sparkles className="w-3.5 h-3.5" /> Portal Internal
               </span>
-              <h2 className="font-display text-2xl font-bold text-charcoal-900">
-                {authStatus?.initialized === false ? 'Buat Akun Owner' : 'Masuk ke Sistem'}
-              </h2>
+              <h2 className="font-display text-2xl font-bold text-charcoal-900">Masuk ke Sistem</h2>
               <p className="text-xs text-charcoal-500 mt-1.5">
-                {authStatus?.initialized === false
-                  ? 'Inisialisasi akun Owner pertama menggunakan bootstrap secret yang dikonfigurasi di server.'
-                  : 'Gunakan akun salon Anda untuk mengakses dashboard operasional.'}
+                Gunakan akun terdaftar atau akun demo untuk menjelajahi seluruh modul.
               </p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {authStatus?.initialized === false && (
-                <>
-                  <label className="block">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">Nama Owner</span>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      maxLength={120}
-                      className="w-full mt-1.5 px-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm"
-                      required={!isPublicDemoLogin(email, password)}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">Bootstrap Secret</span>
-                    <input
-                      type="password"
-                      value={bootstrapSecret}
-                      onChange={(e) => setBootstrapSecret(e.target.value)}
-                      className="w-full mt-1.5 px-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm"
-                      autoComplete="off"
-                      required={!isPublicDemoLogin(email, password)}
-                    />
-                  </label>
-                </>
-              )}
               <label className="block">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">Email</span>
                 <div className="relative mt-1.5">
@@ -214,9 +179,8 @@ export const AuthModule = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     onFocus={fillDemoCredentials}
-                    placeholder={authStatus?.initialized === false ? 'Minimal 12 karakter' : 'Password'}
-                    minLength={authStatus?.initialized === false && !isPublicDemoLogin(email, password) ? 12 : undefined}
-                    autoComplete={authStatus?.initialized === false ? 'new-password' : 'current-password'}
+                    placeholder="Password"
+                    autoComplete="current-password"
                     className="w-full pl-10 pr-11 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition"
                     required
                   />
@@ -240,8 +204,7 @@ export const AuthModule = () => {
               <button
                 type="submit"
                 disabled={loading || (!isPublicDemoLogin(email, password) && (
-                  !authStatus || authStatus.unavailable || !authStatus.authConfigured ||
-                  (authStatus.initialized === false && !authStatus.bootstrapEnabled)
+                  !authStatus || authStatus.unavailable || !authStatus.authConfigured
                 ))}
                 className="btn-brand w-full py-3 text-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
@@ -249,9 +212,7 @@ export const AuthModule = () => {
                   ? 'Memverifikasi…'
                   : isPublicDemoLogin(email, password)
                     ? 'Masuk ke Demo'
-                    : authStatus?.initialized === false
-                      ? 'Inisialisasi Owner'
-                      : 'Masuk ke Dashboard'}
+                    : 'Masuk ke Dashboard'}
                 {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
@@ -263,11 +224,8 @@ export const AuthModule = () => {
             {authStatus?.unavailable && (
               <p className="mt-4 text-xs text-rose-700">Layanan autentikasi server tidak tersedia.</p>
             )}
-            {authStatus && !authStatus.authConfigured && (
+            {authStatus && !authStatus.authConfigured && !isPublicDemoLogin(email, password) && (
               <p className="mt-4 text-xs text-rose-700">AUTH_SECRET belum dikonfigurasi pada Worker.</p>
-            )}
-            {authStatus?.initialized === false && !authStatus.bootstrapEnabled && (
-              <p className="mt-4 text-xs text-rose-700">BOOTSTRAP_SECRET belum dikonfigurasi pada Worker.</p>
             )}
           </div>
 
