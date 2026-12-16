@@ -13,6 +13,7 @@ import {
   Clock
 } from 'lucide-react';
 import { LOGIN_IMAGE } from '../../data/priceList';
+import { isPublicDemoLogin, PUBLIC_DEMO_CREDENTIALS } from '../../utils/authSecurity';
 
 export const AuthModule = () => {
   const { login, bootstrapOwner, enterDemoMode, salonProfile } = useApp();
@@ -25,7 +26,14 @@ export const AuthModule = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoCredentialsSelected, setDemoCredentialsSelected] = useState(false);
+
+  const fillDemoCredentials = () => {
+    if (demoCredentialsSelected) return;
+    setEmail(PUBLIC_DEMO_CREDENTIALS.email);
+    setPassword(PUBLIC_DEMO_CREDENTIALS.password);
+    setDemoCredentialsSelected(true);
+  };
 
   useEffect(() => {
     let active = true;
@@ -46,11 +54,14 @@ export const AuthModule = () => {
     setError('');
     setLoading(true);
     try {
-      const res = authStatus?.initialized
-        ? await login({ email, password })
-        : await bootstrapOwner({ name, email, password, bootstrapSecret });
+      const isDemoLogin = isPublicDemoLogin(email, password);
+      const res = isDemoLogin
+        ? await enterDemoMode()
+        : authStatus?.initialized
+          ? await login({ email, password })
+          : await bootstrapOwner({ name, email, password, bootstrapSecret });
       if (!res.success) setError(res.message);
-      else if (!authStatus?.initialized) setAuthStatus({ ...authStatus, initialized: true });
+      else if (!isDemoLogin && !authStatus?.initialized) setAuthStatus({ ...authStatus, initialized: true });
     } catch {
       setError('Terjadi kesalahan saat menghubungi server. Silakan coba lagi.');
     } finally {
@@ -186,6 +197,7 @@ export const AuthModule = () => {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onFocus={fillDemoCredentials}
                     placeholder="nama@pusalon.co.id"
                     className="w-full pl-10 pr-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition"
                     required
@@ -201,6 +213,7 @@ export const AuthModule = () => {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    onFocus={fillDemoCredentials}
                     placeholder={authStatus?.initialized === false ? 'Minimal 12 karakter' : 'Password'}
                     minLength={authStatus?.initialized === false ? 12 : undefined}
                     autoComplete={authStatus?.initialized === false ? 'new-password' : 'current-password'}
@@ -226,37 +239,25 @@ export const AuthModule = () => {
 
               <button
                 type="submit"
-                disabled={loading || !authStatus || authStatus.unavailable || !authStatus.authConfigured || (authStatus.initialized === false && !authStatus.bootstrapEnabled)}
+                disabled={loading || (!isPublicDemoLogin(email, password) && (
+                  !authStatus || authStatus.unavailable || !authStatus.authConfigured ||
+                  (authStatus.initialized === false && !authStatus.bootstrapEnabled)
+                ))}
                 className="btn-brand w-full py-3 text-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {loading ? 'Memverifikasi…' : authStatus?.initialized === false ? 'Inisialisasi Owner' : 'Masuk ke Dashboard'}
+                {loading
+                  ? 'Memverifikasi…'
+                  : isPublicDemoLogin(email, password)
+                    ? 'Masuk ke Demo'
+                    : authStatus?.initialized === false
+                      ? 'Inisialisasi Owner'
+                      : 'Masuk ke Dashboard'}
                 {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
 
-            <div className="my-5 flex items-center gap-3 text-[10px] text-charcoal-400">
-              <span className="h-px flex-1 bg-ivory-200" />
-              <span>UNTUK PRESENTASI</span>
-              <span className="h-px flex-1 bg-ivory-200" />
-            </div>
-            <button
-              type="button"
-              onClick={async () => {
-                setError('');
-                setDemoLoading(true);
-                const result = await enterDemoMode();
-                if (!result.success) {
-                  setError(result.message);
-                  setDemoLoading(false);
-                }
-              }}
-              disabled={demoLoading}
-              className="w-full rounded-2xl border border-champagne-300 bg-champagne-50 px-4 py-3 text-sm font-bold text-champagne-800 hover:bg-champagne-100 transition disabled:opacity-70"
-            >
-              {demoLoading ? 'Menyiapkan demo…' : 'Jelajahi Demo — tanpa akun'}
-            </button>
-            <p className="mt-2 text-center text-[10px] text-charcoal-400">
-              Data simulasi · hanya Dashboard dan Price List · baca-saja
+            <p className="mt-4 text-center text-[10px] text-charcoal-400">
+              Akun demo publik · klik kolom email atau password untuk mengisi otomatis
             </p>
 
             {authStatus?.unavailable && (

@@ -40,6 +40,15 @@ export const ROLE_ALLOWED_TABS = {
   demo: ['dashboard', 'pricelist']
 };
 
+export const PUBLIC_DEMO_CREDENTIALS = {
+  email: 'demo@pusalon.co.id',
+  password: 'demo-publik-01'
+};
+
+export const isPublicDemoLogin = (email, password) =>
+  String(email || '').trim().toLowerCase() === PUBLIC_DEMO_CREDENTIALS.email &&
+  password === PUBLIC_DEMO_CREDENTIALS.password;
+
 export const canRoleAccessTab = (role, tabId) => {
   const allowed = ROLE_ALLOWED_TABS[role] || ROLE_ALLOWED_TABS.staff;
   return allowed.includes(tabId);
