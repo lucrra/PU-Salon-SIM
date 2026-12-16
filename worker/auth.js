@@ -1,5 +1,5 @@
 const encoder = new TextEncoder();
-const PASSWORD_ITERATIONS = 310000;
+const PASSWORD_ITERATIONS = 100000;
 
 const toBase64Url = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))

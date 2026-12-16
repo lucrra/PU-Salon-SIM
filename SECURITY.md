@@ -24,7 +24,7 @@ Dokumen ini menjelaskan kontrol keamanan yang diterapkan pada **PU Salon & Barbe
 
 ### 2.2 Sesi & autentikasi
 
-- Akun disimpan di tabel D1 `auth_users`; password di-hash memakai PBKDF2-HMAC-SHA256, salt acak per akun, dan 310.000 iterasi.
+- Akun disimpan di tabel D1 `auth_users`; password di-hash memakai PBKDF2-HMAC-SHA256, salt acak per akun, dan 100.000 iterasi (batas Cloudflare Workers Web Crypto).
 - Tidak ada akun demo atau kata sandi bawaan. Akun Owner pertama dibuat melalui bootstrap satu kali yang memerlukan `BOOTSTRAP_SECRET`.
 - Sesi adalah token HMAC-SHA256 berumur 30 menit di cookie `HttpOnly`, `Secure`, `SameSite=Strict`, bukan token yang dapat dibaca JavaScript.
 - Setiap request memvalidasi status akun dan versi token ke D1. Menonaktifkan akun atau mengubah password membatalkan sesi sebelumnya.
