@@ -1,3 +1,5 @@
+import { runIdempotentOperation } from './idempotency.js';
+
 /**
  * Relational D1 helpers for high-concurrency tables:
  * transactions, appointments, products, batches, warehouse_stock, inventory_movements.
@@ -252,7 +254,7 @@ export const prepareInsertTransaction = (db, tx) =>
       JSON.stringify(tx.items || [])
     );
 
-export const prepareUpsertTransaction = (db, tx) =>
+export const prepareUpsertTransaction = (db, tx, { insertOnly = false } = {}) =>
   db
     .prepare(
       `INSERT INTO transactions (
@@ -261,11 +263,11 @@ export const prepareUpsertTransaction = (db, tx) =>
         cash_given, change_amount, points_earned, tier_before, tier_after, tier_upgraded,
         notes, items_json, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-      ON CONFLICT(id) DO UPDATE SET
+      ${insertOnly ? '' : `ON CONFLICT(id) DO UPDATE SET
         total = excluded.total,
         payment_status = excluded.payment_status,
         notes = excluded.notes,
-        updated_at = datetime('now')`
+        updated_at = datetime('now')`}`
     )
     .bind(
       tx.id,
@@ -345,7 +347,6 @@ export const prepareUpsertProduct = (db, prd) => {
         unit = excluded.unit,
         buy_price = excluded.buy_price,
         sell_price = excluded.sell_price,
-        current_stock = excluded.current_stock,
         min_stock = excluded.min_stock,
         extra_json = excluded.extra_json,
         updated_at = datetime('now')`
@@ -372,7 +373,6 @@ export const prepareUpsertBatch = (db, b) =>
         id, product_id, batch_number, date_in, expiry_date, initial_qty, remaining_qty, unit_cost, supplier_id, notes, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(id) DO UPDATE SET
-        remaining_qty = excluded.remaining_qty,
         expiry_date = excluded.expiry_date,
         notes = excluded.notes,
         updated_at = datetime('now')`
@@ -396,7 +396,6 @@ export const prepareUpsertWarehouseStock = (db, ws) =>
       `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
        VALUES (?, ?, ?, ?, datetime('now'))
        ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
-         qty = excluded.qty,
          updated_at = datetime('now')`
     )
     .bind(
@@ -431,7 +430,7 @@ export const prepareInsertMovement = (db, m) =>
       m.notes || ''
     );
 
-export async function seedRelationalTables(db, entries = {}, { clearFirst = false } = {}) {
+export function prepareSeedRelationalStatements(db, entries = {}, { clearFirst = false } = {}) {
   const statements = [];
 
   if (clearFirst) {
@@ -464,9 +463,12 @@ export async function seedRelationalTables(db, entries = {}, { clearFirst = fals
     statements.push(prepareInsertMovement(db, m));
   }
 
-  if (statements.length > 0) {
-    await db.batch(statements);
-  }
+  return statements;
+}
+
+export async function seedRelationalTables(db, entries = {}, { clearFirst = false } = {}) {
+  const statements = prepareSeedRelationalStatements(db, entries, { clearFirst });
+  if (statements.length > 0) await db.batch(statements);
 }
 
 export async function loadRelationalState(db, legacyAppState = {}) {
@@ -514,7 +516,17 @@ export async function loadRelationalState(db, legacyAppState = {}) {
   }
 
   if (Object.keys(toMigrate).length > 0) {
-    await seedRelationalTables(db, toMigrate, { clearFirst: false });
+    await runIdempotentOperation(db, {
+      idempotencyKey: 'legacy-state-migration',
+      userId: 'system',
+      endpoint: '/internal/state/legacy-migration',
+      payload: toMigrate,
+      locks: ['stock:global'],
+      execute: async () => ({
+        statements: prepareSeedRelationalStatements(db, toMigrate),
+        body: { ok: true }
+      })
+    });
   }
 
   return { transactions, appointments, products, batches, warehouseStock, movements };

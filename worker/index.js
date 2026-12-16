@@ -9,7 +9,7 @@ import {
   prepareUpsertAppointment,
   prepareUpsertBatch,
   prepareUpsertTransaction,
-  seedRelationalTables
+  prepareSeedRelationalStatements
 } from './d1Relational.js';
 import {
   AUTH_DDL,
@@ -24,6 +24,11 @@ import {
   validatePassword,
   verifyPassword
 } from './auth.js';
+import {
+  OPERATIONS_DDL,
+  OperationError,
+  runIdempotentOperation
+} from './idempotency.js';
 
 const ALLOWED_KEYS = new Set([
   'staff',
@@ -162,11 +167,12 @@ async function ensureSchema(db) {
       )
     `),
     ...RELATIONAL_DDL.map((sql) => db.prepare(sql)),
-    ...AUTH_DDL.map((sql) => db.prepare(sql))
+    ...AUTH_DDL.map((sql) => db.prepare(sql)),
+    ...OPERATIONS_DDL.map((sql) => db.prepare(sql))
   ]);
 }
 
-function buildStockDeductionStatements(db, stockDeductions = []) {
+export function buildStockDeductionStatements(db, stockDeductions = []) {
   const statements = [];
   for (const d of stockDeductions) {
     if (!d?.productId || !(Number(d.qty) > 0)) continue;
@@ -174,10 +180,10 @@ function buildStockDeductionStatements(db, stockDeductions = []) {
       db
         .prepare(
           `UPDATE products
-           SET current_stock = MAX(0, current_stock - ?), updated_at = datetime('now')
-           WHERE id = ?`
+             SET current_stock = current_stock - ?, updated_at = datetime('now')
+             WHERE id = ? AND current_stock >= ?`
         )
-        .bind(Number(d.qty), d.productId)
+        .bind(Number(d.qty), d.productId, Number(d.qty))
     );
     for (const b of d.batchDeductions || []) {
       if (!b?.batchId || !(Number(b.qty) > 0)) continue;
@@ -185,10 +191,10 @@ function buildStockDeductionStatements(db, stockDeductions = []) {
         db
           .prepare(
             `UPDATE batches
-             SET remaining_qty = MAX(0, remaining_qty - ?), updated_at = datetime('now')
-             WHERE id = ?`
+             SET remaining_qty = remaining_qty - ?, updated_at = datetime('now')
+             WHERE id = ? AND remaining_qty >= ?`
           )
-          .bind(Number(b.qty), b.batchId)
+          .bind(Number(b.qty), b.batchId, Number(b.qty))
       );
     }
     for (const w of d.warehouseDeductions || []) {
@@ -197,14 +203,86 @@ function buildStockDeductionStatements(db, stockDeductions = []) {
         db
           .prepare(
             `UPDATE warehouse_stock
-             SET qty = MAX(0, qty - ?), updated_at = datetime('now')
-             WHERE warehouse_id = ? AND product_id = ?`
+             SET qty = qty - ?, updated_at = datetime('now')
+             WHERE warehouse_id = ? AND product_id = ? AND qty >= ?`
           )
-          .bind(Number(w.qty), w.warehouseId, d.productId)
+          .bind(Number(w.qty), w.warehouseId, d.productId, Number(w.qty))
       );
     }
   }
   return statements;
+}
+
+export async function validateStockDeductions(db, stockDeductions = []) {
+  if (!Array.isArray(stockDeductions)) {
+    throw new OperationError('Rincian pengurangan stok tidak valid.', 400);
+  }
+  const products = new Map();
+  const batches = new Map();
+  const batchProducts = new Map();
+  const warehouses = new Map();
+  for (const deduction of stockDeductions) {
+    const qty = Number(deduction?.qty);
+    if (!deduction?.productId || !Number.isFinite(qty) || qty <= 0) {
+      throw new OperationError('Rincian pengurangan stok tidak valid.', 400);
+    }
+    products.set(deduction.productId, (products.get(deduction.productId) || 0) + qty);
+    for (const batch of deduction.batchDeductions || []) {
+      const batchQty = Number(batch?.qty);
+      if (!batch?.batchId || !Number.isFinite(batchQty) || batchQty <= 0) {
+        throw new OperationError('Rincian batch stok tidak valid.', 400);
+      }
+      if (batchProducts.has(batch.batchId) && batchProducts.get(batch.batchId) !== deduction.productId) {
+        throw new OperationError('Batch tidak sesuai dengan produk transaksi.', 400);
+      }
+      batchProducts.set(batch.batchId, deduction.productId);
+      batches.set(batch.batchId, (batches.get(batch.batchId) || 0) + batchQty);
+    }
+    for (const warehouse of deduction.warehouseDeductions || []) {
+      const warehouseQty = Number(warehouse?.qty);
+      if (!warehouse?.warehouseId || !Number.isFinite(warehouseQty) || warehouseQty <= 0) {
+        throw new OperationError('Rincian gudang stok tidak valid.', 400);
+      }
+      const key = `${warehouse.warehouseId}\u0000${deduction.productId}`;
+      warehouses.set(key, (warehouses.get(key) || 0) + warehouseQty);
+    }
+  }
+
+  for (const [productId, qty] of products) {
+    const row = await db.prepare('SELECT current_stock FROM products WHERE id = ?').bind(productId).first();
+    if (!row || Number(row.current_stock) < qty) {
+      throw new OperationError(`Stok produk ${productId} tidak mencukupi.`, 409);
+    }
+  }
+  for (const [batchId, qty] of batches) {
+    const row = await db.prepare('SELECT product_id, remaining_qty FROM batches WHERE id = ?').bind(batchId).first();
+    if (!row || row.product_id !== batchProducts.get(batchId) || Number(row.remaining_qty) < qty) {
+      throw new OperationError(`Stok batch ${batchId} tidak mencukupi.`, 409);
+    }
+  }
+  for (const [key, qty] of warehouses) {
+    const [warehouseId, productId] = key.split('\u0000');
+    const row = await db.prepare(
+      'SELECT qty FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?'
+    ).bind(warehouseId, productId).first();
+    if (!row || Number(row.qty) < qty) {
+      throw new OperationError(`Stok produk ${productId} di gudang ${warehouseId} tidak mencukupi.`, 409);
+    }
+  }
+}
+
+async function idempotentApiResponse(db, request, user, endpoint, payload, locks, execute) {
+  const result = await runIdempotentOperation(db, {
+    idempotencyKey: request.headers.get('Idempotency-Key'),
+    userId: user.id,
+    endpoint,
+    payload,
+    locks,
+    execute
+  });
+  return jsonResponse(result.body, result.status, {
+    'Idempotent-Replay': String(result.replayed)
+  });
 }
 
 const filterEntries = (entries) => {
@@ -588,11 +666,16 @@ export default {
           }
         }
 
-        if (statements.length > 0) {
-          await env.DB.batch(statements);
-        }
-        await seedRelationalTables(env.DB, relationalEntries, { clearFirst: false });
-        return jsonResponse({ ok: true, updated: entries.length });
+        statements.push(...prepareSeedRelationalStatements(env.DB, relationalEntries));
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => ({ statements, body: { ok: true, updated: entries.length } })
+        );
       }
 
       // Reset state — khusus Owner/Admin.
@@ -625,38 +708,56 @@ export default {
           ).bind('RESET', 'app_state', `Reset database oleh ${currentUser.email} (${currentUser.role})`)
         );
 
-        await env.DB.batch(statements);
-        await seedRelationalTables(env.DB, relationalEntries, { clearFirst: true });
-        return jsonResponse({ ok: true });
+        statements.push(...prepareSeedRelationalStatements(env.DB, relationalEntries, { clearFirst: true }));
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => ({ statements, body: { ok: true } })
+        );
       }
 
       // Atomic POS Checkout: insert transaction + decrement products/batches/warehouse_stock + insert movements + complete appointment
       if (url.pathname === '/api/pos/checkout' && request.method === 'POST') {
-        await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
         const tx = body?.transaction;
-        if (!tx?.id) {
+        if (!tx?.id || !Array.isArray(body?.movements || [])) {
           return jsonResponse({ ok: false, error: 'Data transaksi tidak valid.' }, 400);
         }
 
-        const statements = [
-          prepareUpsertTransaction(env.DB, tx),
-          ...buildStockDeductionStatements(env.DB, body?.stockDeductions || []),
-          ...(body?.movements || []).map((m) => prepareInsertMovement(env.DB, m))
-        ];
-
-        if (body?.appointmentId) {
-          statements.push(
-            env.DB
-              .prepare(
-                `UPDATE appointments SET status = 'completed', updated_at = datetime('now') WHERE id = ?`
-              )
-              .bind(body.appointmentId)
-          );
-        }
-
-        await env.DB.batch(statements);
-        return jsonResponse({ ok: true, id: tx.id });
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => {
+            const deductions = body?.stockDeductions || [];
+            await validateStockDeductions(env.DB, deductions);
+            const statements = [
+              prepareUpsertTransaction(env.DB, tx, { insertOnly: true }),
+              ...buildStockDeductionStatements(env.DB, deductions),
+              ...(body?.movements || []).map((movement) => prepareInsertMovement(env.DB, movement))
+            ];
+            if (body?.appointmentId) {
+              const appointment = await env.DB
+                .prepare('SELECT id FROM appointments WHERE id = ?')
+                .bind(body.appointmentId)
+                .first();
+              if (!appointment) throw new OperationError('Booking transaksi tidak ditemukan.', 409);
+              statements.push(
+                env.DB.prepare(
+                  `UPDATE appointments SET status = 'completed', updated_at = datetime('now') WHERE id = ?`
+                ).bind(body.appointmentId)
+              );
+            }
+            return { statements, body: { ok: true, id: tx.id } };
+          }
+        );
       }
 
       // Atomic Appointment Create / Upsert
@@ -670,16 +771,25 @@ export default {
           if (!currentUser.staff_id || apt.staffId !== currentUser.staff_id) {
             return jsonResponse({ ok: false, error: 'Staf hanya dapat membuat booking untuk dirinya sendiri.' }, 403);
           }
-          const existing = await env.DB
-            .prepare('SELECT id FROM appointments WHERE id = ?')
-            .bind(apt.id)
-            .first();
-          if (existing) return jsonResponse({ ok: false, error: 'Booking sudah ada.' }, 409);
           apt.customerPhone = '';
           apt.notes = '';
         }
-        await prepareUpsertAppointment(env.DB, apt).run();
-        return jsonResponse({ ok: true, id: apt.id });
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          [],
+          async () => {
+            const existing = await env.DB.prepare('SELECT id FROM appointments WHERE id = ?').bind(apt.id).first();
+            if (existing) throw new OperationError('Booking sudah ada.', 409);
+            return {
+              statements: [prepareUpsertAppointment(env.DB, apt)],
+              body: { ok: true, id: apt.id }
+            };
+          }
+        );
       }
 
       // Atomic Appointment Status Update
@@ -690,149 +800,239 @@ export default {
         if (!id || !validStatuses.includes(body?.status)) {
           return jsonResponse({ ok: false, error: 'ID dan status appointment wajib diisi.' }, 400);
         }
-        if (currentUser.role === 'staff') {
-          if (!currentUser.staff_id || !['in_progress', 'completed'].includes(body.status)) {
-            return jsonResponse({ ok: false, error: 'Staf hanya dapat memulai atau menyelesaikan layanan sendiri.' }, 403);
-          }
-          const result = await env.DB
-            .prepare(
-              `UPDATE appointments SET status = ?, updated_at = datetime('now')
-               WHERE id = ? AND staff_id = ? AND status IN ('pending', 'confirmed', 'in_progress')`
-            )
-            .bind(body.status, id, currentUser.staff_id)
-            .run();
-          if (!result?.meta?.changes) {
-            return jsonResponse({ ok: false, error: 'Booking tidak ditemukan atau bukan milik staf ini.' }, 404);
-          }
-        } else {
-          await env.DB
-            .prepare(`UPDATE appointments SET status = ?, updated_at = datetime('now') WHERE id = ?`)
-            .bind(body.status, id)
-            .run();
+        if (currentUser.role === 'staff' && (!currentUser.staff_id || !['in_progress', 'completed'].includes(body.status))) {
+          return jsonResponse({ ok: false, error: 'Staf hanya dapat memulai atau menyelesaikan layanan sendiri.' }, 403);
         }
-        return jsonResponse({ ok: true, id, status: body.status });
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          [],
+          async () => {
+            const statement = currentUser.role === 'staff'
+              ? env.DB.prepare(
+                `UPDATE appointments SET status = ?, updated_at = datetime('now')
+                 WHERE id = ? AND staff_id = ? AND status IN ('pending', 'confirmed', 'in_progress')`
+              ).bind(body.status, id, currentUser.staff_id)
+              : env.DB.prepare(
+                `UPDATE appointments SET status = ?, updated_at = datetime('now') WHERE id = ?`
+              ).bind(body.status, id);
+            const row = await env.DB.prepare(
+              currentUser.role === 'staff'
+                ? 'SELECT id FROM appointments WHERE id = ? AND staff_id = ?'
+                : 'SELECT id FROM appointments WHERE id = ?'
+            ).bind(...(currentUser.role === 'staff' ? [id, currentUser.staff_id] : [id])).first();
+            if (!row) throw new OperationError('Booking tidak ditemukan atau bukan milik staf ini.', 404);
+            return { statements: [statement], body: { ok: true, id, status: body.status } };
+          }
+        );
       }
 
       // Atomic Stock Deduction (FIFO / Retur / Manual)
       if (url.pathname === '/api/stock/deduct' && request.method === 'POST') {
-        await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
-        const statements = [
-          ...buildStockDeductionStatements(env.DB, body?.stockDeductions || []),
-          ...(body?.movements || []).map((m) => prepareInsertMovement(env.DB, m))
-        ];
-        if (statements.length > 0) {
-          await env.DB.batch(statements);
+        if (!Array.isArray(body?.stockDeductions || []) || !Array.isArray(body?.movements || [])) {
+          return jsonResponse({ ok: false, error: 'Rincian pengurangan stok tidak valid.' }, 400);
         }
-        return jsonResponse({ ok: true });
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => {
+            const deductions = body?.stockDeductions || [];
+            await validateStockDeductions(env.DB, deductions);
+            return {
+              statements: [
+                ...buildStockDeductionStatements(env.DB, deductions),
+                ...(body?.movements || []).map((movement) => prepareInsertMovement(env.DB, movement))
+              ],
+              body: { ok: true }
+            };
+          }
+        );
       }
 
       // Atomic Warehouse Stock Transfer
       if (url.pathname === '/api/stock/transfer' && request.method === 'POST') {
-        await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
         const { fromWarehouseId, toWarehouseId, productId, qty, movementOut, movementIn } = body || {};
         const qtyNum = Number(qty) || 0;
-        if (!fromWarehouseId || !toWarehouseId || !productId || qtyNum <= 0) {
+        if (!fromWarehouseId || !toWarehouseId || fromWarehouseId === toWarehouseId || !productId || !Number.isFinite(qtyNum) || qtyNum <= 0) {
           return jsonResponse({ ok: false, error: 'Parameter transfer stok tidak valid.' }, 400);
         }
-        const statements = [
-          env.DB
-            .prepare(
-              `UPDATE warehouse_stock
-               SET qty = MAX(0, qty - ?), updated_at = datetime('now')
-               WHERE warehouse_id = ? AND product_id = ?`
-            )
-            .bind(qtyNum, fromWarehouseId, productId),
-          env.DB
-            .prepare(
-              `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
-               VALUES (?, ?, ?, ?, datetime('now'))
-               ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
-                 qty = warehouse_stock.qty + excluded.qty,
-                 updated_at = datetime('now')`
-            )
-            .bind(`wst-${toWarehouseId}-${productId}`, toWarehouseId, productId, qtyNum)
-        ];
-        if (movementOut) statements.push(prepareInsertMovement(env.DB, movementOut));
-        if (movementIn) statements.push(prepareInsertMovement(env.DB, movementIn));
-        await env.DB.batch(statements);
-        return jsonResponse({ ok: true });
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => {
+            const source = await env.DB.prepare(
+              'SELECT qty FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?'
+            ).bind(fromWarehouseId, productId).first();
+            if (!source || Number(source.qty) < qtyNum) {
+              throw new OperationError('Stok gudang asal tidak mencukupi.', 409);
+            }
+            const statements = [
+              env.DB.prepare(
+                `UPDATE warehouse_stock
+                 SET qty = qty - ?, updated_at = datetime('now')
+                 WHERE warehouse_id = ? AND product_id = ? AND qty >= ?`
+              ).bind(qtyNum, fromWarehouseId, productId, qtyNum),
+              env.DB.prepare(
+                `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
+                 VALUES (?, ?, ?, ?, datetime('now'))
+                 ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
+                   qty = warehouse_stock.qty + excluded.qty,
+                   updated_at = datetime('now')`
+              ).bind(`wst-${toWarehouseId}-${productId}`, toWarehouseId, productId, qtyNum)
+            ];
+            if (movementOut) statements.push(prepareInsertMovement(env.DB, movementOut));
+            if (movementIn) statements.push(prepareInsertMovement(env.DB, movementIn));
+            return { statements, body: { ok: true } };
+          }
+        );
       }
 
       // Atomic Stock Adjustment (Stock Opname)
       if (url.pathname === '/api/stock/adjust' && request.method === 'POST') {
-        await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
-        const { warehouseId, productId, physicalQty, difference, movement } = body || {};
-        if (!warehouseId || !productId) {
+        const { warehouseId, productId, physicalQty, movement } = body || {};
+        const physical = Number(physicalQty);
+        if (!warehouseId || !productId || !Number.isFinite(physical) || physical < 0) {
           return jsonResponse({ ok: false, error: 'Parameter stock opname tidak valid.' }, 400);
         }
-        const statements = [
-          env.DB
-            .prepare(
-              `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
-               VALUES (?, ?, ?, ?, datetime('now'))
-               ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
-                 qty = excluded.qty,
-                 updated_at = datetime('now')`
-            )
-            .bind(`wst-${warehouseId}-${productId}`, warehouseId, productId, Math.max(0, Number(physicalQty) || 0)),
-          env.DB
-            .prepare(
-              `UPDATE products
-               SET current_stock = MAX(0, current_stock + ?), updated_at = datetime('now')
-               WHERE id = ?`
-            )
-            .bind(Number(difference) || 0, productId)
-        ];
-        if (movement) statements.push(prepareInsertMovement(env.DB, movement));
-        await env.DB.batch(statements);
-        return jsonResponse({ ok: true });
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => {
+            const current = await env.DB.prepare(
+              'SELECT qty FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?'
+            ).bind(warehouseId, productId).first();
+            const product = await env.DB.prepare(
+              'SELECT current_stock FROM products WHERE id = ?'
+            ).bind(productId).first();
+            if (!product) throw new OperationError('Produk tidak ditemukan.', 404);
+            const difference = physical - Number(current?.qty || 0);
+            if (difference < 0 && Number(product.current_stock) < -difference) {
+              throw new OperationError('Stok produk tidak mencukupi untuk koreksi gudang ini.', 409);
+            }
+            const statements = [
+              env.DB.prepare(
+                `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
+                 VALUES (?, ?, ?, ?, datetime('now'))
+                 ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
+                   qty = excluded.qty,
+                   updated_at = datetime('now')`
+              ).bind(`wst-${warehouseId}-${productId}`, warehouseId, productId, physical),
+              env.DB.prepare(
+                `UPDATE products
+                 SET current_stock = current_stock + ?, updated_at = datetime('now')
+                 WHERE id = ? AND current_stock + ? >= 0`
+              ).bind(difference, productId, difference)
+            ];
+            if (movement) statements.push(prepareInsertMovement(env.DB, movement));
+            return { statements, body: { ok: true, difference } };
+          }
+        );
       }
 
       // Atomic Stock Receive (Purchase Order Received)
       if (url.pathname === '/api/stock/receive' && request.method === 'POST') {
-        await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
-        const { warehouseId, items = [], batches = [], movements = [] } = body || {};
-        const statements = [];
-        for (const item of items) {
-          const qty = Number(item.qty) || 0;
-          if (!item.productId || qty <= 0) continue;
-          statements.push(
-            env.DB
-              .prepare(
-                `UPDATE products
-                 SET current_stock = current_stock + ?, updated_at = datetime('now')
-                 WHERE id = ?`
-              )
-              .bind(qty, item.productId)
-          );
-          if (warehouseId) {
-            statements.push(
-              env.DB
-                .prepare(
+        const { warehouseId, poId, items = [], batches = [], movements = [] } = body || {};
+        if (
+          !poId ||
+          !warehouseId ||
+          !Array.isArray(items) ||
+          items.length === 0 ||
+          !Array.isArray(batches) ||
+          !Array.isArray(movements)
+        ) {
+          return jsonResponse({ ok: false, error: 'ID purchase order, gudang, dan item wajib diisi.' }, 400);
+        }
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          ['stock:global'],
+          async () => {
+            const existingReceipt = await env.DB.prepare(
+              'SELECT po_id FROM purchase_receipts WHERE po_id = ?'
+            ).bind(poId).first();
+            if (existingReceipt) throw new OperationError('Purchase order ini sudah diterima.', 409);
+            const statements = [
+              env.DB.prepare(
+                'INSERT INTO purchase_receipts (po_id, warehouse_id) VALUES (?, ?)'
+              ).bind(poId, warehouseId)
+            ];
+            const receivedTotals = new Map();
+            for (const item of items) {
+              const qty = Number(item?.qty);
+              if (!item?.productId || !Number.isFinite(qty) || qty <= 0) {
+                throw new OperationError('Item penerimaan barang tidak valid.', 400);
+              }
+              receivedTotals.set(item.productId, (receivedTotals.get(item.productId) || 0) + qty);
+              statements.push(
+                env.DB.prepare(
+                  `UPDATE products SET current_stock = current_stock + ?, updated_at = datetime('now')
+                   WHERE id = ?`
+                ).bind(qty, item.productId),
+                env.DB.prepare(
                   `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
                    VALUES (?, ?, ?, ?, datetime('now'))
                    ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
                      qty = warehouse_stock.qty + excluded.qty,
                      updated_at = datetime('now')`
-                )
-                .bind(`wst-${warehouseId}-${item.productId}`, warehouseId, item.productId, qty)
-            );
+                ).bind(`wst-${warehouseId}-${item.productId}`, warehouseId, item.productId, qty)
+              );
+            }
+            const batchTotals = new Map();
+            for (const batch of batches) {
+              const batchQty = Number(batch?.initialQty);
+              const remainingQty = Number(batch?.remainingQty);
+              if (
+                !batch?.productId ||
+                !batch?.id ||
+                !Number.isFinite(batchQty) ||
+                batchQty <= 0 ||
+                !Number.isFinite(remainingQty) ||
+                remainingQty !== batchQty
+              ) {
+                throw new OperationError('Data batch tidak valid.', 400);
+              }
+              batchTotals.set(batch.productId, (batchTotals.get(batch.productId) || 0) + batchQty);
+              statements.push(prepareUpsertBatch(env.DB, batch));
+            }
+            for (const [productId, qty] of receivedTotals) {
+              if (Number(batchTotals.get(productId) || 0) !== qty) {
+                throw new OperationError(`Jumlah batch produk ${productId} tidak sama dengan jumlah penerimaan.`, 400);
+              }
+              const product = await env.DB.prepare('SELECT id FROM products WHERE id = ?').bind(productId).first();
+              if (!product) throw new OperationError(`Produk ${productId} tidak ditemukan.`, 404);
+            }
+            if ([...batchTotals.keys()].some((productId) => !receivedTotals.has(productId))) {
+              throw new OperationError('Batch penerimaan memuat produk yang tidak ada pada purchase order.', 400);
+            }
+            for (const movement of movements) statements.push(prepareInsertMovement(env.DB, movement));
+            return {
+              statements,
+              body: { ok: true, poId }
+            };
           }
-        }
-        for (const b of batches) {
-          statements.push(prepareUpsertBatch(env.DB, b));
-        }
-        for (const m of movements) {
-          statements.push(prepareInsertMovement(env.DB, m));
-        }
-        if (statements.length > 0) {
-          await env.DB.batch(statements);
-        }
-        return jsonResponse({ ok: true });
+        );
       }
 
       // Update single state key (non-relational keys)
@@ -845,25 +1045,33 @@ export default {
           return jsonResponse({ ok: false, error: 'Hanya Owner yang dapat mengubah data keuangan.' }, 403);
         }
         const body = await request.json().catch(() => ({}));
-        if (RELATIONAL_KEYS.has(key)) {
-          await ensureSchema(env.DB);
-          await seedRelationalTables(env.DB, { [key]: body?.value || [] }, { clearFirst: false });
-          return jsonResponse({ ok: true, key, relational: true });
-        }
-        await env.DB.prepare(
-          `INSERT INTO app_state (key, value, updated_at)
-           VALUES (?, ?, datetime('now'))
-           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-        )
-          .bind(key, JSON.stringify(body?.value ?? null))
-          .run();
-
-        return jsonResponse({ ok: true, key });
+        const statements = RELATIONAL_KEYS.has(key)
+          ? prepareSeedRelationalStatements(env.DB, { [key]: body?.value || [] })
+          : [env.DB.prepare(
+            `INSERT INTO app_state (key, value, updated_at)
+             VALUES (?, ?, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+          ).bind(key, JSON.stringify(body?.value ?? null))];
+        return await idempotentApiResponse(
+          env.DB,
+          request,
+          currentUser,
+          url.pathname,
+          body,
+          RELATIONAL_KEYS.has(key) ? ['stock:global'] : [],
+          async () => ({
+            statements,
+            body: { ok: true, key, ...(RELATIONAL_KEYS.has(key) ? { relational: true } : {}) }
+          })
+        );
       }
 
       return jsonResponse({ ok: false, error: 'API endpoint not found' }, 404);
     } catch (err) {
       console.error('Worker API request failed', err);
+      if (err instanceof OperationError) {
+        return jsonResponse({ ok: false, error: err.message }, err.status);
+      }
       return jsonResponse({ ok: false, error: 'Internal server error' }, 500);
     }
   }

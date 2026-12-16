@@ -154,19 +154,41 @@ export const AppProvider = ({ children }) => {
     if (!dbHydratedRef.current || !authTokenRef.current || !['owner', 'admin'].includes(userRole)) return;
     fetch(`/api/state/${encodeURIComponent(key)}`, {
       method: 'PUT',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID()
+      }),
       body: JSON.stringify({ value })
-    }).catch(() => {});
+    }).then(async (response) => {
+      if (response.ok) return;
+      const result = await response.json().catch(() => ({}));
+      showToast('error', 'Sinkronisasi Gagal', result?.error || `Server menolak perubahan (${response.status}).`);
+    }).catch(() => {
+      showToast('error', 'Server Tidak Terjangkau', 'Perubahan lokal belum tersimpan di database.');
+    });
   };
 
   // Kirim operasi atomik ke endpoint relasional D1 (transaksi, booking, stok).
-  const postApi = (path, method, body) => {
+  const postApi = (path, method, body, idempotencyKey = crypto.randomUUID()) => {
     if (!dbHydratedRef.current || !authTokenRef.current) return;
     fetch(path, {
       method,
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        'Idempotency-Key': String(idempotencyKey)
+      }),
       body: JSON.stringify(body)
-    }).catch(() => {});
+    }).then(async (response) => {
+      if (response.ok) return;
+      const result = await response.json().catch(() => ({}));
+      showToast(
+        'error',
+        response.status === 409 ? 'Operasi Ditolak' : 'Sinkronisasi Gagal',
+        result?.error || `Server menolak operasi (${response.status}). Periksa status sebelum mencoba lagi.`
+      );
+    }).catch(() => {
+      showToast('error', 'Server Tidak Terjangkau', 'Perubahan lokal belum terkonfirmasi di database. Periksa koneksi sebelum mengulang operasi.');
+    });
   };
 
   // Validate restored sessions against the server before treating them as authenticated.
@@ -229,9 +251,12 @@ export const AppProvider = ({ children }) => {
         const remoteState = data?.state || {};
         const canSeed = userRole === 'owner' || userRole === 'admin';
         if (Object.keys(remoteState).length === 0 && canSeed) {
-          await fetch('/api/state/bulk', {
+          const seedResponse = await fetch('/api/state/bulk', {
             method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            headers: authHeaders({
+              'Content-Type': 'application/json',
+              'Idempotency-Key': crypto.randomUUID()
+            }),
             body: JSON.stringify({
               entries: {
                 staff,
@@ -256,6 +281,10 @@ export const AppProvider = ({ children }) => {
               }
             })
           });
+          if (!seedResponse.ok) {
+            const result = await seedResponse.json().catch(() => ({}));
+            throw new Error(result?.error || `D1 seed API ${seedResponse.status}`);
+          }
         } else {
           if (remoteState.staff) setStaff(remoteState.staff);
           if (remoteState.services) setServices(remoteState.services);
@@ -571,7 +600,10 @@ export const AppProvider = ({ children }) => {
     if (authTokenRef.current) {
       fetch('/api/state/reset', {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: authHeaders({
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID()
+        }),
         body: JSON.stringify({
           entries: {
             staff: INITIAL_STAFF,
@@ -594,7 +626,13 @@ export const AppProvider = ({ children }) => {
             purchaseReturns: INITIAL_PURCHASE_RETURNS
           }
         })
-      }).catch(() => {});
+      }).then(async (response) => {
+        if (response.ok) return;
+        const result = await response.json().catch(() => ({}));
+        showToast('error', 'Reset Database Gagal', result?.error || `Server menolak reset (${response.status}).`);
+      }).catch(() => {
+        showToast('error', 'Server Tidak Terjangkau', 'Reset lokal selesai, tetapi database server belum diperbarui.');
+      });
     }
 
     showToast('info', 'Data Direset', 'Semua data contoh PU Salon & Barbershop telah dikembalikan ke awal.');
@@ -916,7 +954,7 @@ export const AppProvider = ({ children }) => {
     };
 
     setAppointments(prev => [newApt, ...prev]);
-    postApi('/api/appointments', 'POST', { appointment: newApt });
+    postApi('/api/appointments', 'POST', { appointment: newApt }, newApt.id);
     showToast('success', 'Reservasi Berhasil', `Janji temu #${newApt.code} untuk ${newApt.customerName} telah dibuat.`);
     return { success: true, appointment: newApt };
   };
@@ -928,7 +966,12 @@ export const AppProvider = ({ children }) => {
       }
       return apt;
     }));
-    postApi(`/api/appointments/${encodeURIComponent(id)}`, 'PATCH', { status: newStatus });
+    postApi(
+      `/api/appointments/${encodeURIComponent(id)}`,
+      'PATCH',
+      { status: newStatus },
+      `apt-status-${id}-${newStatus}`
+    );
     showToast('info', 'Status Diperbarui', `Status janji temu diubah menjadi: ${newStatus.toUpperCase()}`);
   };
 
@@ -1004,7 +1047,7 @@ export const AppProvider = ({ children }) => {
         }
       ],
       movements: result.movementRows
-    });
+    }, result.movementRows[0]?.id || `stock-${productId}-${Date.now()}`);
   };
 
   // 4. POS Transaction Checkout Engine
@@ -1059,7 +1102,7 @@ export const AppProvider = ({ children }) => {
       stockDeductions: result.stockDeductions,
       movements: result.newMovements,
       appointmentId: payload.appointmentId || null
-    });
+    }, newTransaction.id);
 
     setActiveReceipt(newTransaction);
     const loyaltyNote = payload.customerId
@@ -1166,11 +1209,12 @@ export const AppProvider = ({ children }) => {
     setBatches(prev => [...newBatchesToAdd, ...prev]);
 
     postApi('/api/stock/receive', 'POST', {
+      poId: po.id,
       warehouseId: targetWarehouseId,
       items: po.items,
       batches: newBatchesToAdd,
       movements: newMovementsToAdd
-    });
+    }, `receive-${po.id}`);
 
     // 3. Record goods receipt (dokumen penerimaan barang)
     const newReceipt = {
@@ -1400,7 +1444,7 @@ export const AppProvider = ({ children }) => {
       qty: qtyNum,
       movementOut,
       movementIn
-    });
+    }, movementOut.id);
 
     showToast('success', 'Transfer Stok Berhasil', `${qtyNum} ${product.unit} ${product.name} dipindahkan dari ${fromName} ke ${toName}.`);
     return { success: true };
@@ -1465,7 +1509,7 @@ export const AppProvider = ({ children }) => {
       physicalQty: physical,
       difference,
       movement: adjMovement
-    });
+    }, adjMovement?.id || `adjust-${warehouseId}-${productId}-${physical}-${today}`);
 
     showToast(
       'success',

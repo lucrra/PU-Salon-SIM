@@ -7,7 +7,11 @@ import {
   rowToMovement,
   rowToProduct,
   rowToTransaction,
-  rowToWarehouseStock
+  rowToWarehouseStock,
+  prepareUpsertProduct,
+  prepareUpsertBatch,
+  prepareUpsertWarehouseStock,
+  prepareUpsertTransaction
 } from '../worker/d1Relational.js';
 
 test('rowToTransaction: memetakan kolom SQLite ke objek transaksi frontend', () => {
@@ -100,13 +104,23 @@ test('rowToAppointment, rowToProduct, rowToBatch, rowToWarehouseStock, rowToMove
 
 test('loadRelationalState: otomatis memigrasikan data lama app_state jika tabel relasional masih kosong', async () => {
   const batchedStatements = [];
+  const records = new Map();
   const mockDb = {
     prepare(sql) {
       return {
         sql,
+        args: [],
         bind(...args) {
           this.args = args;
           return this;
+        },
+        async run() {
+          if (sql.includes('INSERT INTO operation_locks')) return { meta: { changes: 1 } };
+          return { meta: { changes: 1 } };
+        },
+        async first() {
+          const [userId, idempotencyKey] = this.args;
+          return records.get(`${userId}:${idempotencyKey}`) || null;
         },
         async all() {
           return { results: [] };
@@ -115,6 +129,19 @@ test('loadRelationalState: otomatis memigrasikan data lama app_state jika tabel 
     },
     async batch(stmts) {
       batchedStatements.push(...stmts);
+      for (const statement of stmts) {
+        if (statement.sql.includes('INSERT INTO idempotency_records')) {
+          const [idempotencyKey, userId, endpoint, requestHash, statusCode, responseJson] = statement.args;
+          records.set(`${userId}:${idempotencyKey}`, {
+            idempotency_key: idempotencyKey,
+            user_id: userId,
+            endpoint,
+            request_hash: requestHash,
+            status_code: statusCode,
+            response_json: responseJson
+          });
+        }
+      }
       return [];
     }
   };
@@ -128,5 +155,25 @@ test('loadRelationalState: otomatis memigrasikan data lama app_state jika tabel 
   assert.equal(state.transactions.length, 1);
   assert.equal(state.appointments.length, 1);
   assert.equal(state.products.length, 1);
-  assert.equal(batchedStatements.length, 3);
+  assert.equal(batchedStatements.filter(({ sql }) => /INSERT INTO (transactions|appointments|products)/.test(sql)).length, 3);
+});
+
+test('upsert transaksional dapat dibuat insert-only dan sinkronisasi state tidak menimpa stok', () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return { bind() { return this; } };
+    }
+  };
+
+  prepareUpsertTransaction(db, { id: 'tx-1' }, { insertOnly: true });
+  prepareUpsertProduct(db, { id: 'prd-1', currentStock: 5 });
+  prepareUpsertBatch(db, { id: 'batch-1', productId: 'prd-1', remainingQty: 4 });
+  prepareUpsertWarehouseStock(db, { id: 'stock-1', warehouseId: 'wh-1', productId: 'prd-1', qty: 4 });
+
+  assert.doesNotMatch(statements[0], /ON CONFLICT/);
+  assert.doesNotMatch(statements[1].split('ON CONFLICT')[1], /current_stock\s*=/);
+  assert.doesNotMatch(statements[2].split('ON CONFLICT')[1], /remaining_qty\s*=/);
+  assert.doesNotMatch(statements[3].split('ON CONFLICT')[1], /qty\s*=/);
 });

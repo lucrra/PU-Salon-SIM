@@ -117,6 +117,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - **Autentikasi server-side**: password di-hash PBKDF2, sesi cookie `HttpOnly`/`Secure`/`SameSite=Strict`, berakhir maksimal 30 menit.
 - Tidak ada login demo atau password default. Akun Owner pertama dibuat melalui bootstrap secret sekali pakai; setelah itu secret bootstrap harus dihapus dari Worker.
 - RBAC diterapkan pada endpoint Worker; akun Staf hanya menerima jadwal miliknya tanpa nomor telepon atau catatan pelanggan.
+- Mutasi POS dan stok menggunakan lock bersama, idempotency key untuk replay aman, transaksi D1 atomik, serta proteksi agar saldo stok tidak negatif.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
 - **Ekspor CSV** dilindungi dari formula injection.
 - **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json`.
