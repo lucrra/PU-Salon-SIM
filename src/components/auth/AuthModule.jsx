@@ -15,7 +15,7 @@ import {
 import { LOGIN_IMAGE } from '../../data/priceList';
 
 export const AuthModule = () => {
-  const { login, bootstrapOwner, salonProfile } = useApp();
+  const { login, bootstrapOwner, enterDemoMode, salonProfile } = useApp();
   const salonAddress = salonProfile?.address || 'Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,6 +25,7 @@ export const AuthModule = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -232,6 +233,31 @@ export const AuthModule = () => {
                 {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
+
+            <div className="my-5 flex items-center gap-3 text-[10px] text-charcoal-400">
+              <span className="h-px flex-1 bg-ivory-200" />
+              <span>UNTUK PRESENTASI</span>
+              <span className="h-px flex-1 bg-ivory-200" />
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                setError('');
+                setDemoLoading(true);
+                const result = await enterDemoMode();
+                if (!result.success) {
+                  setError(result.message);
+                  setDemoLoading(false);
+                }
+              }}
+              disabled={demoLoading}
+              className="w-full rounded-2xl border border-champagne-300 bg-champagne-50 px-4 py-3 text-sm font-bold text-champagne-800 hover:bg-champagne-100 transition disabled:opacity-70"
+            >
+              {demoLoading ? 'Menyiapkan demo…' : 'Jelajahi Demo — tanpa akun'}
+            </button>
+            <p className="mt-2 text-center text-[10px] text-charcoal-400">
+              Data simulasi · hanya Dashboard dan Price List · baca-saja
+            </p>
 
             {authStatus?.unavailable && (
               <p className="mt-4 text-xs text-rose-700">Layanan autentikasi server tidak tersedia.</p>

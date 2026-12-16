@@ -118,6 +118,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 - Tidak ada login demo atau password default. Akun Owner pertama dibuat melalui bootstrap secret sekali pakai; setelah itu secret bootstrap harus dihapus dari Worker.
 - RBAC diterapkan pada endpoint Worker; akun Staf hanya menerima jadwal miliknya tanpa nomor telepon atau catatan pelanggan.
 - Mutasi POS dan stok menggunakan lock bersama, idempotency key untuk replay aman, transaksi D1 atomik, serta proteksi agar saldo stok tidak negatif.
+- Halaman masuk menyediakan demo publik satu-klik dengan data fiktif dan akses baca-saja; demo tidak memakai kredensial Owner atau menyimpan perubahan.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
 - **Ekspor CSV** dilindungi dari formula injection.
 - **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json`.

@@ -27,6 +27,7 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
     appointments,
     transactions,
     currentUser,
+    isDemoMode,
     logout
   } = useApp();
 
@@ -37,7 +38,7 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
   useEffect(() => { setAvatarFailed(false); }, [currentUser?.avatar]);
 
   const tabTitles = {
-    dashboard: { title: 'Dashboard', subtitle: 'Ringkasan performa bisnis, pendapatan, dan aktivitas hari ini' },
+    dashboard: { title: 'Dashboard', subtitle: isDemoMode ? 'Ringkasan simulasi untuk demonstrasi sistem' : 'Ringkasan performa bisnis, pendapatan, dan aktivitas hari ini' },
     analytics: { title: 'Analitik Website', subtitle: 'Durasi kunjungan, bounce rate, exit rate, konversi, dan alur navigasi' },
     booking: { title: 'Booking & Jadwal', subtitle: 'Kelola reservasi pelanggan dan ketersediaan staf' },
     pricelist: { title: 'Layanan & Price List', subtitle: 'Buku menu harga resmi seluruh layanan salon' },
@@ -104,23 +105,25 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
           </div>
 
           {/* Quick POS */}
-          {userRole !== 'staff' && (
+          {['owner', 'admin'].includes(userRole) && (
             <button onClick={() => setActiveTab('pos')} className="hidden sm:inline-flex btn-brand whitespace-nowrap">
               <PlusCircle className="w-4 h-4" /> <span className="hidden xl:inline">Pesanan Baru</span><span className="xl:hidden">Pesanan</span>
             </button>
           )}
 
           {/* Search */}
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            className="hidden lg:flex items-center gap-2 bg-white/80 pl-3 pr-2 py-2 rounded-2xl border border-ivory-300 w-52 hover:border-champagne-300 hover:bg-white transition text-left"
-            aria-label="Pencarian cepat (Ctrl+K)"
-          >
-            <Search className="w-3.5 h-3.5 text-charcoal-400 shrink-0" />
-            <span className="text-xs text-charcoal-400 flex-1 truncate">Cari menu, pelanggan…</span>
-            <kbd className="text-[9px] font-bold text-charcoal-400 bg-ivory-100 border border-ivory-300 rounded px-1.5 py-0.5">⌘K</kbd>
-          </button>
+          {!isDemoMode && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className="hidden lg:flex items-center gap-2 bg-white/80 pl-3 pr-2 py-2 rounded-2xl border border-ivory-300 w-52 hover:border-champagne-300 hover:bg-white transition text-left"
+              aria-label="Pencarian cepat (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5 text-charcoal-400 shrink-0" />
+              <span className="text-xs text-charcoal-400 flex-1 truncate">Cari menu, pelanggan…</span>
+              <kbd className="text-[9px] font-bold text-charcoal-400 bg-ivory-100 border border-ivory-300 rounded px-1.5 py-0.5">⌘K</kbd>
+            </button>
+          )}
 
           {/* Notifications */}
           <div className="relative">

@@ -24,6 +24,7 @@ import { getCustomerPoints, pointsForAmount, resolveTier } from '../utils/loyalt
 import { canRoleAccessTab } from '../utils/authSecurity';
 import { applyFifoStockDeduction, computeWarehouseDeduction } from '../utils/inventoryFifo';
 import { executePosCheckout } from '../utils/posEngine';
+import { createDemoData } from '../data/demoData';
 
 const AppContext = createContext();
 
@@ -101,6 +102,7 @@ export const AppProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -151,7 +153,7 @@ export const AppProvider = ({ children }) => {
 
   // Sinkronkan satu key ke D1 hanya setelah hidrasi selesai & token tersedia.
   const syncKeyToD1 = (key, value) => {
-    if (!dbHydratedRef.current || !authTokenRef.current || !['owner', 'admin'].includes(userRole)) return;
+    if (isDemoMode || !dbHydratedRef.current || !authTokenRef.current || !['owner', 'admin'].includes(userRole)) return;
     fetch(`/api/state/${encodeURIComponent(key)}`, {
       method: 'PUT',
       headers: authHeaders({
@@ -170,7 +172,7 @@ export const AppProvider = ({ children }) => {
 
   // Kirim operasi atomik ke endpoint relasional D1 (transaksi, booking, stok).
   const postApi = (path, method, body, idempotencyKey = crypto.randomUUID()) => {
-    if (!dbHydratedRef.current || !authTokenRef.current) return;
+    if (isDemoMode || !dbHydratedRef.current || !authTokenRef.current) return;
     fetch(path, {
       method,
       headers: authHeaders({
@@ -193,6 +195,20 @@ export const AppProvider = ({ children }) => {
 
   // Validate restored sessions against the server before treating them as authenticated.
   useEffect(() => {
+    if (isDemoMode) {
+      setCurrentUser({
+        id: 'public-demo-viewer',
+        email: 'visitor@example.invalid',
+        name: 'Pengunjung Demo',
+        role: 'demo'
+      });
+      setUserRole('demo');
+      setIsAuthenticated(true);
+      setAuthReady(false);
+      setDbStatus('offline');
+      return undefined;
+    }
+
     if (!authToken) {
       setIsAuthenticated(false);
       setCurrentUser(null);
@@ -225,12 +241,12 @@ export const AppProvider = ({ children }) => {
       });
 
     return () => { cancelled = true; };
-  }, [authToken]);
+  }, [authToken, isDemoMode]);
 
   // Hidrasi dari D1 hanya setelah token server tervalidasi.
   // Catatan: role & activeStaffId tidak ikut disinkronkan (khusus sesi perangkat).
   useEffect(() => {
-    if (!authToken || !authReady) {
+    if (isDemoMode || !authToken || !authReady) {
       dbHydratedRef.current = false;
       setDbStatus('offline');
       return undefined;
@@ -324,7 +340,7 @@ export const AppProvider = ({ children }) => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authToken, authReady]);
+  }, [authToken, authReady, isDemoMode]);
 
   // Mode Privasi: default aktif. Data kontak & alamat pelanggan disamarkan.
   // Hanya Owner/Admin yang boleh menampilkan PII secara penuh.
@@ -347,6 +363,10 @@ export const AppProvider = ({ children }) => {
     );
   };
 
+  const persistLocalState = (key, value) => {
+    if (!isDemoMode) localStorage.setItem(`pu_salon_${key}`, JSON.stringify(value));
+  };
+
   // Bersihkan kunci sesi lama di localStorage agar tidak tertinggal di perangkat.
   useEffect(() => {
     ['role', 'activeStaffId', 'authenticated', 'currentUser'].forEach((key) => {
@@ -358,30 +378,30 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   // Sync to localStorage (offline-first) & Cloudflare D1 (saat terautentikasi)
-  useEffect(() => { localStorage.setItem('pu_salon_sheets_config', JSON.stringify(sheetsConfig)); }, [sheetsConfig]);
-  useEffect(() => { localStorage.setItem('pu_salon_payroll_records', JSON.stringify(payrollRecords)); }, [payrollRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_current_shift', JSON.stringify(currentShift)); }, [currentShift]);
-  useEffect(() => { localStorage.setItem('pu_salon_shift_records', JSON.stringify(shiftRecords)); }, [shiftRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
-  useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
-  useEffect(() => { localStorage.setItem('pu_salon_priceCategoryImages', JSON.stringify(priceCategoryImages)); syncKeyToD1('priceCategoryImages', priceCategoryImages); }, [priceCategoryImages]);
-  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); }, [products]);
-  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); }, [batches]);
-  useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); syncKeyToD1('customers', customers); }, [customers]);
-  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); }, [appointments]);
-  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); }, [transactions]);
-  useEffect(() => { localStorage.setItem('pu_salon_suppliers', JSON.stringify(suppliers)); syncKeyToD1('suppliers', suppliers); }, [suppliers]);
-  useEffect(() => { localStorage.setItem('pu_salon_pos', JSON.stringify(purchaseOrders)); syncKeyToD1('pos', purchaseOrders); }, [purchaseOrders]);
-  useEffect(() => { localStorage.setItem('pu_salon_finances', JSON.stringify(financialRecords)); syncKeyToD1('finances', financialRecords); }, [financialRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); }, [movements]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouses', JSON.stringify(warehouses)); syncKeyToD1('warehouses', warehouses); }, [warehouses]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); }, [warehouseStock]);
+  useEffect(() => { persistLocalState('sheets_config', sheetsConfig); }, [sheetsConfig, isDemoMode]);
+  useEffect(() => { persistLocalState('payroll_records', payrollRecords); }, [payrollRecords, isDemoMode]);
+  useEffect(() => { persistLocalState('current_shift', currentShift); }, [currentShift, isDemoMode]);
+  useEffect(() => { persistLocalState('shift_records', shiftRecords); }, [shiftRecords, isDemoMode]);
+  useEffect(() => { persistLocalState('staff', staff); syncKeyToD1('staff', staff); }, [staff, isDemoMode]);
+  useEffect(() => { persistLocalState('services', services); syncKeyToD1('services', services); }, [services, isDemoMode]);
+  useEffect(() => { persistLocalState('priceCategoryImages', priceCategoryImages); syncKeyToD1('priceCategoryImages', priceCategoryImages); }, [priceCategoryImages, isDemoMode]);
+  useEffect(() => { persistLocalState('products', products); }, [products, isDemoMode]);
+  useEffect(() => { persistLocalState('batches', batches); }, [batches, isDemoMode]);
+  useEffect(() => { persistLocalState('customers', customers); syncKeyToD1('customers', customers); }, [customers, isDemoMode]);
+  useEffect(() => { persistLocalState('appointments', appointments); }, [appointments, isDemoMode]);
+  useEffect(() => { persistLocalState('transactions', transactions); }, [transactions, isDemoMode]);
+  useEffect(() => { persistLocalState('suppliers', suppliers); syncKeyToD1('suppliers', suppliers); }, [suppliers, isDemoMode]);
+  useEffect(() => { persistLocalState('pos', purchaseOrders); syncKeyToD1('pos', purchaseOrders); }, [purchaseOrders, isDemoMode]);
+  useEffect(() => { persistLocalState('finances', financialRecords); syncKeyToD1('finances', financialRecords); }, [financialRecords, isDemoMode]);
+  useEffect(() => { persistLocalState('movements', movements); }, [movements, isDemoMode]);
+  useEffect(() => { persistLocalState('warehouses', warehouses); syncKeyToD1('warehouses', warehouses); }, [warehouses, isDemoMode]);
+  useEffect(() => { persistLocalState('warehouseStock', warehouseStock); }, [warehouseStock, isDemoMode]);
   useEffect(() => { warehouseStockRef.current = warehouseStock; }, [warehouseStock]);
-  useEffect(() => { localStorage.setItem('pu_salon_requisitions', JSON.stringify(requisitions)); syncKeyToD1('requisitions', requisitions); }, [requisitions]);
-  useEffect(() => { localStorage.setItem('pu_salon_goodsReceipts', JSON.stringify(goodsReceipts)); syncKeyToD1('goodsReceipts', goodsReceipts); }, [goodsReceipts]);
-  useEffect(() => { localStorage.setItem('pu_salon_stockTransfers', JSON.stringify(stockTransfers)); syncKeyToD1('stockTransfers', stockTransfers); }, [stockTransfers]);
-  useEffect(() => { localStorage.setItem('pu_salon_stockAdjustments', JSON.stringify(stockAdjustments)); syncKeyToD1('stockAdjustments', stockAdjustments); }, [stockAdjustments]);
-  useEffect(() => { localStorage.setItem('pu_salon_purchaseReturns', JSON.stringify(purchaseReturns)); syncKeyToD1('purchaseReturns', purchaseReturns); }, [purchaseReturns]);
+  useEffect(() => { persistLocalState('requisitions', requisitions); syncKeyToD1('requisitions', requisitions); }, [requisitions, isDemoMode]);
+  useEffect(() => { persistLocalState('goodsReceipts', goodsReceipts); syncKeyToD1('goodsReceipts', goodsReceipts); }, [goodsReceipts, isDemoMode]);
+  useEffect(() => { persistLocalState('stockTransfers', stockTransfers); syncKeyToD1('stockTransfers', stockTransfers); }, [stockTransfers, isDemoMode]);
+  useEffect(() => { persistLocalState('stockAdjustments', stockAdjustments); syncKeyToD1('stockAdjustments', stockAdjustments); }, [stockAdjustments, isDemoMode]);
+  useEffect(() => { persistLocalState('purchaseReturns', purchaseReturns); syncKeyToD1('purchaseReturns', purchaseReturns); }, [purchaseReturns, isDemoMode]);
   useEffect(() => { sessionStorage.setItem('pu_salon_role', JSON.stringify(userRole)); }, [userRole]);
   useEffect(() => { sessionStorage.setItem('pu_salon_activeStaffId', JSON.stringify(activeStaffId)); }, [activeStaffId]);
   useEffect(() => { sessionStorage.setItem('pu_salon_authenticated', JSON.stringify(isAuthenticated)); }, [isAuthenticated]);
@@ -390,7 +410,7 @@ export const AppProvider = ({ children }) => {
     if (authToken) sessionStorage.setItem('pu_salon_hasSession', 'true');
     else sessionStorage.removeItem('pu_salon_hasSession');
   }, [authToken]);
-  useEffect(() => { localStorage.setItem('pu_salon_ownerProfile', JSON.stringify(ownerProfile)); }, [ownerProfile]);
+  useEffect(() => { persistLocalState('ownerProfile', ownerProfile); }, [ownerProfile, isDemoMode]);
 
   const clearManagerDataFromStaffSession = () => {
     setStaff([]);
@@ -421,6 +441,55 @@ export const AppProvider = ({ children }) => {
     setActiveTab(nextTab);
   };
 
+  const enterDemoMode = async () => {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) {
+        return { success: false, message: 'Sesi server tidak dapat dibersihkan. Coba lagi.' };
+      }
+    } catch {
+      return { success: false, message: 'Server tidak dapat dijangkau untuk memulai demo dengan aman.' };
+    }
+
+    const data = createDemoData();
+    dbHydratedRef.current = false;
+    setAuthToken(false);
+    setIsDemoMode(true);
+    setCurrentUser({
+      id: 'public-demo-viewer',
+      email: 'visitor@example.invalid',
+      name: 'Pengunjung Demo',
+      role: 'demo'
+    });
+    setUserRole('demo');
+    setActiveTab('dashboard');
+    setIsAuthenticated(true);
+    setAuthReady(false);
+    setDbStatus('offline');
+    setPrivacyModeState(true);
+    setStaff(data.staff);
+    setServices(data.services);
+    setPriceCategoryImages(data.priceCategoryImages);
+    setProducts(data.products);
+    setBatches(data.batches);
+    setCustomers(data.customers);
+    setAppointments(data.appointments);
+    setTransactions(data.transactions);
+    setSuppliers(data.suppliers);
+    setPurchaseOrders(data.pos);
+    setFinancialRecords(data.finances);
+    setMovements(data.movements);
+    setWarehouses(data.warehouses);
+    setWarehouseStock(data.warehouseStock);
+    warehouseStockRef.current = data.warehouseStock;
+    setRequisitions(data.requisitions);
+    setGoodsReceipts(data.goodsReceipts);
+    setStockTransfers(data.stockTransfers);
+    setStockAdjustments(data.stockAdjustments);
+    setPurchaseReturns(data.purchaseReturns);
+    return { success: true };
+  };
+
   const login = async ({ email, password }) => {
     try {
       const res = await fetch('/api/auth/login', {
@@ -432,6 +501,7 @@ export const AppProvider = ({ children }) => {
       if (!res.ok) {
         return { success: false, message: data?.error || 'Email atau password tidak sesuai.' };
       }
+      setIsDemoMode(false);
       setAuthToken(true);
       setCurrentUser({ ...data.user, loginAt: new Date().toISOString() });
       setUserRole(data.user.role);
@@ -524,6 +594,13 @@ export const AppProvider = ({ children }) => {
 
   const logout = (reason) => {
     const idle = reason === 'idle';
+    if (isDemoMode) {
+      fetch('/api/auth/logout', { method: 'POST' })
+        .catch(() => {})
+        .finally(() => window.location.reload());
+      return;
+    }
+    setIsDemoMode(false);
     setIsAuthenticated(false);
     setCurrentUser(null);
     setActiveTab('dashboard');
@@ -1918,11 +1995,13 @@ export const AppProvider = ({ children }) => {
         setPrivacyMode,
         canRevealPII,
         isAuthenticated,
+        isDemoMode,
         currentUser,
         dbStatus,
         ownerProfile,
         updateOwnerProfile,
         login,
+        enterDemoMode,
         bootstrapOwner,
         logout,
         activeTab,
