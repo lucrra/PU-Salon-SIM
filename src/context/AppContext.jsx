@@ -203,7 +203,6 @@ export const AppProvider = ({ children }) => {
         role: 'demo'
       });
       setUserRole('demo');
-      setActiveStaffId(data.staff[0]?.id || '');
       setIsAuthenticated(true);
       setAuthReady(false);
       setDbStatus('offline');
@@ -458,11 +457,12 @@ export const AppProvider = ({ children }) => {
     setIsDemoMode(true);
     setCurrentUser({
       id: 'public-demo-viewer',
-      email: 'visitor@example.invalid',
+      email: 'demo@pusalon.co.id',
       name: 'Pengunjung Demo',
       role: 'demo'
     });
     setUserRole('demo');
+    setActiveStaffId(data.staff[0]?.id || '');
     setActiveTab('dashboard');
     setIsAuthenticated(true);
     setAuthReady(false);
