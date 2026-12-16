@@ -173,7 +173,7 @@ export const AuthModule = () => {
                       onChange={(e) => setName(e.target.value)}
                       maxLength={120}
                       className="w-full mt-1.5 px-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm"
-                      required
+                      required={!isPublicDemoLogin(email, password)}
                     />
                   </label>
                   <label className="block">
@@ -184,7 +184,7 @@ export const AuthModule = () => {
                       onChange={(e) => setBootstrapSecret(e.target.value)}
                       className="w-full mt-1.5 px-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm"
                       autoComplete="off"
-                      required
+                      required={!isPublicDemoLogin(email, password)}
                     />
                   </label>
                 </>
@@ -215,7 +215,7 @@ export const AuthModule = () => {
                     onChange={(e) => setPassword(e.target.value)}
                     onFocus={fillDemoCredentials}
                     placeholder={authStatus?.initialized === false ? 'Minimal 12 karakter' : 'Password'}
-                    minLength={authStatus?.initialized === false ? 12 : undefined}
+                    minLength={authStatus?.initialized === false && !isPublicDemoLogin(email, password) ? 12 : undefined}
                     autoComplete={authStatus?.initialized === false ? 'new-password' : 'current-password'}
                     className="w-full pl-10 pr-11 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition"
                     required
