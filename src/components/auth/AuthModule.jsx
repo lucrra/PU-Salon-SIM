@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Sparkles,
@@ -11,31 +11,33 @@ import {
   Star,
   MapPin,
   Clock,
-  ShieldAlert
+  PlayCircle
 } from 'lucide-react';
 import { LOGIN_IMAGE } from '../../data/priceList';
+import { PUBLIC_DEMO_CREDENTIALS } from '../../utils/authSecurity';
 
 export const AuthModule = () => {
-  const { login, loginAs, demoAccounts, salonProfile, securityConfig } = useApp();
-  const isStrict = Boolean(securityConfig?.strictAuthMode);
+  const { login, enterDemoMode, salonProfile } = useApp();
   const salonAddress = salonProfile?.address || 'Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [lockSeconds, setLockSeconds] = useState(0);
+  const [demoLoading, setDemoLoading] = useState(false);
 
-  useEffect(() => {
-    const updateTimer = () => {
-      const lockedUntil = securityConfig?.loginAttempts?.lockedUntil || 0;
-      const diff = Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000));
-      setLockSeconds(diff);
-    };
-    updateTimer();
-    const id = setInterval(updateTimer, 1000);
-    return () => clearInterval(id);
-  }, [securityConfig?.loginAttempts?.lockedUntil]);
+  const handleDemo = async () => {
+    setError('');
+    setDemoLoading(true);
+    try {
+      const res = await enterDemoMode();
+      if (!res?.success) setError(res?.message || 'Mode demo tidak dapat dibuka.');
+    } catch {
+      setError('Mode demo tidak dapat dibuka. Silakan coba lagi.');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -185,83 +187,49 @@ export const AuthModule = () => {
                 </div>
               )}
 
-              {lockSeconds > 0 && (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11px] font-bold text-amber-800 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Login dikunci sementara ({lockSeconds} detik) untuk mencegah akses ilegal.</span>
-                </div>
-              )}
-
               <button
                 type="submit"
-                disabled={loading || lockSeconds > 0}
+                disabled={loading || demoLoading}
                 className="btn-brand w-full py-3 text-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {lockSeconds > 0 ? `Terkunci (${lockSeconds}s)` : loading ? 'Memverifikasi…' : 'Masuk ke Dashboard'}
-                {!loading && lockSeconds === 0 && <ArrowRight className="w-4 h-4" />}
+                {loading ? 'Memverifikasi…' : 'Masuk ke Dashboard'}
+                {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
 
-            {isStrict ? (
-              <div className="mt-6 p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <div className="text-[11px] text-emerald-900 leading-relaxed">
-                  <div className="font-bold">Mode Keamanan Ketat Aktif</div>
-                  <p className="text-[10px] text-emerald-700 mt-0.5">
-                    Login cepat demo dinonaktifkan oleh Owner. Masukkan email dan password akun Anda untuk masuk.
-                  </p>
-                </div>
+            <div className="mt-7">
+              <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-charcoal-400">
+                <span className="h-px flex-1 bg-ivory-300" />
+                atau coba dulu
+                <span className="h-px flex-1 bg-ivory-300" />
               </div>
-            ) : (
-              <div className="mt-7">
-                <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-charcoal-400">
-                  <span className="h-px flex-1 bg-ivory-300" />
-                  Coba akun demo
-                  <span className="h-px flex-1 bg-ivory-300" />
+
+              <button
+                type="button"
+                onClick={handleDemo}
+                disabled={loading || demoLoading}
+                className="mt-3 w-full rounded-2xl border border-champagne-300 bg-gradient-to-r from-champagne-50 to-pink-50 hover:from-champagne-100 hover:to-pink-100 px-4 py-3 text-left transition disabled:opacity-60"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-white border border-champagne-200 flex items-center justify-center text-champagne-700 shrink-0">
+                    <PlayCircle className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-bold text-charcoal-900">
+                      {demoLoading ? 'Membuka mode demo…' : 'Masuk sebagai Akun Demo'}
+                    </div>
+                    <div className="text-[10px] text-charcoal-500 mt-0.5">
+                      Lihat semua fitur dengan data contoh. Tanpa daftar, tidak menyentuh data asli.
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-champagne-600 shrink-0" />
                 </div>
-                <div className="grid grid-cols-3 gap-2 mt-3">
-                  {[...demoAccounts].sort((a, b) => {
-                    const order = { staff: 0, admin: 1, owner: 2 };
-                    return (order[a.role] ?? 9) - (order[b.role] ?? 9);
-                  }).map(acc => {
-                    const hasCustomPass = Boolean(securityConfig?.accountSecrets?.[acc.role]);
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        disabled={lockSeconds > 0}
-                        onClick={async () => {
-                          setError('');
-                          if (hasCustomPass) {
-                            setEmail(acc.email);
-                            setPassword('');
-                            setError(`Akun ${acc.role.toUpperCase()} menggunakan password khusus. Silakan ketik password Anda.`);
-                            return;
-                          }
-                          setLoading(true);
-                          try {
-                            const res = await loginAs(acc.role);
-                            if (res && !res.success) setError(res.message);
-                          } finally {
-                            setLoading(false);
-                          }
-                        }}
-                        className="rounded-2xl border border-ivory-300 bg-white/70 hover:border-champagne-300 hover:bg-champagne-50/60 px-3 py-2.5 text-left transition group disabled:opacity-50"
-                      >
-                        <div className="text-[11px] font-bold text-charcoal-800 group-hover:text-champagne-700 flex items-center justify-between gap-1">
-                          <span>{acc.role === 'owner' ? 'Owner' : acc.role === 'admin' ? 'Admin' : 'Staf'}</span>
-                          {hasCustomPass && <Lock className="w-3 h-3 text-emerald-600" />}
-                        </div>
-                        <div className="text-[10px] text-charcoal-400 truncate">{acc.email.split('@')[0]}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] text-charcoal-400 mt-3 leading-relaxed">
-                  Klik salah satu akun demo (password bawaan: <span className="font-semibold text-charcoal-600">demo123</span>) untuk langsung melihat tampilan sesuai peran. Tidak ada akun yang otomatis masuk.
-                </p>
-              </div>
-            )}
+              </button>
+
+              <p className="text-[10px] text-charcoal-400 mt-3 leading-relaxed">
+                Mau login manual? Gunakan akun demo: <span className="font-semibold text-charcoal-600">{PUBLIC_DEMO_CREDENTIALS.email}</span> / <span className="font-semibold text-charcoal-600">{PUBLIC_DEMO_CREDENTIALS.password}</span>. Akun Owner/Admin/Staf tetap bisa masuk dengan kredensial masing-masing.
+              </p>
+            </div>
           </div>
 
           <p className="text-center text-[10px] text-charcoal-400 mt-5">
