@@ -3,6 +3,7 @@
 Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif, dan terintegrasi untuk **PU Salon & Barbershop**. Dirancang khusus untuk mengelola operasional harian salon kecantikan dan barbershop secara menyeluruh, mulai dari reservasi pelanggan, kasir Point of Sales (POS), pelacakan inventaris berstandar FIFO, loyalitas CRM, manajemen keuangan & laba rugi, hingga pengadaan supplier, **Supply Chain Management (SCM) multi-gudang**, dan pembagian hak akses (RBAC).
 
 ---
+## Link Website : https://pu-salon-sim.pusalon.workers.dev 
 
 ## 💈 Profil Bisnis & Jam Operasional
 
@@ -18,6 +19,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
   - **Selasa – Minggu**: 11:00 – 21:00 WIB (Last Order: 20:00)
 - **Metode Pembayaran**: Tunai (Cash) & QRIS Statis/Dinamis
 - **Target Pengunjung**: ~30 Pelanggan / Hari
+
 
 ---
 
