@@ -115,10 +115,9 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 
 - **Tidak ada API key di frontend.** Secret wajib disimpan di backend; hanya variabel `VITE_*` yang masuk ke bundle publik.
 - **Autentikasi server-side**: password di-hash PBKDF2, sesi cookie `HttpOnly`/`Secure`/`SameSite=Strict`, berakhir maksimal 30 menit.
-- Kredensial login demo hanya membuka mode simulasi di frontend; bukan akun server dan tidak memberi sesi/API access. Akun Owner menggunakan autentikasi server dan bootstrap administratif terpisah.
+- Tidak ada login demo atau password default. Akun Owner pertama dibuat melalui bootstrap secret sekali pakai; setelah itu secret bootstrap harus dihapus dari Worker.
 - RBAC diterapkan pada endpoint Worker; akun Staf hanya menerima jadwal miliknya tanpa nomor telepon atau catatan pelanggan.
 - Mutasi POS dan stok menggunakan lock bersama, idempotency key untuk replay aman, transaksi D1 atomik, serta proteksi agar saldo stok tidak negatif.
-- Halaman masuk menyediakan akun demo publik yang dapat diisi otomatis dari kolom email/password. Akun itu membuka seluruh modul dengan data fiktif; perubahan hanya sementara di memori browser, tidak disimpan atau disinkronkan, dan tidak memakai kredensial Owner.
 - **Mode Privasi** aktif secara default: nomor HP, alamat, dan tanggal lahir pelanggan disamarkan. Hanya Owner/Admin yang dapat menampilkannya.
 - **Ekspor CSV** dilindungi dari formula injection.
 - **Security header** (CSP, HSTS, anti-frame, referrer policy) dikonfigurasi di `vercel.json`.
@@ -128,7 +127,7 @@ Detail lengkap, batasan, dan checklist produksi ada di [SECURITY.md](SECURITY.md
 
 ### Inisialisasi Cloudflare
 
-Setelah secret Worker dan database D1 dikonfigurasi, deploy aplikasi. Bootstrap Owner hanya boleh dijalankan melalui proses administratif tepercaya; halaman publik tidak meminta atau menampilkan bootstrap secret. Hapus secret bootstrap setelah akun Owner pertama dibuat:
+Setelah secret Worker dan database D1 dikonfigurasi, deploy aplikasi, buka halaman untuk membuat akun Owner pertama, lalu hapus secret bootstrap:
 
 ```bash
 npx wrangler secret put AUTH_SECRET

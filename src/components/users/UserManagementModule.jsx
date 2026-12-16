@@ -64,7 +64,6 @@ export const UserManagementModule = () => {
     ownerProfile,
     updateOwnerProfile,
     currentUser,
-    isDemoMode,
     userRole,
     showToast,
     changeOwnPassword,
@@ -891,17 +890,13 @@ export const UserManagementModule = () => {
               <KeyRound className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-serif font-bold text-base text-charcoal-900">
-                {isDemoMode ? 'Keamanan Akun Demo' : 'Ubah Password Akun'}
-              </h3>
+              <h3 className="font-serif font-bold text-base text-charcoal-900">Ubah Password Akun</h3>
               <p className="text-[11px] text-charcoal-500 mt-0.5">
-                {isDemoMode
-                  ? 'Akun demo publik tidak memiliki password server untuk diubah.'
-                  : 'Password diverifikasi dan di-hash di server. Mengubah password akan mengakhiri semua sesi akun ini.'}
+                Password diverifikasi dan di-hash di server. Mengubah password akan mengakhiri semua sesi akun ini.
               </p>
             </div>
           </div>
-          {!isDemoMode && <form onSubmit={handlePasswordSubmit} className="space-y-3 text-xs">
+          <form onSubmit={handlePasswordSubmit} className="space-y-3 text-xs">
             <label className="block">
               <span className="block font-bold text-charcoal-700 mb-1">Password Saat Ini</span>
               <input
@@ -946,7 +941,7 @@ export const UserManagementModule = () => {
             >
               {savingPwd ? 'Menyimpan...' : 'Perbarui Password'}
             </button>
-          </form>}
+          </form>
         </div>
 
         {isOwner && (

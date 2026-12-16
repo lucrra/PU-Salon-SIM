@@ -27,7 +27,6 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
     appointments,
     transactions,
     currentUser,
-    isDemoMode,
     logout
   } = useApp();
 
@@ -38,7 +37,7 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
   useEffect(() => { setAvatarFailed(false); }, [currentUser?.avatar]);
 
   const tabTitles = {
-    dashboard: { title: 'Dashboard', subtitle: isDemoMode ? 'Ringkasan simulasi untuk demonstrasi sistem' : 'Ringkasan performa bisnis, pendapatan, dan aktivitas hari ini' },
+    dashboard: { title: 'Dashboard', subtitle: 'Ringkasan performa bisnis, pendapatan, dan aktivitas hari ini' },
     analytics: { title: 'Analitik Website', subtitle: 'Durasi kunjungan, bounce rate, exit rate, konversi, dan alur navigasi' },
     booking: { title: 'Booking & Jadwal', subtitle: 'Kelola reservasi pelanggan dan ketersediaan staf' },
     pricelist: { title: 'Layanan & Price List', subtitle: 'Buku menu harga resmi seluruh layanan salon' },
@@ -48,7 +47,6 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
     procurement: { title: 'Pemasok & Purchase Order', subtitle: 'Pengadaan bahan ke pemasok resmi' },
     scm: { title: 'Gudang & Supply Chain', subtitle: 'Distribusi stok multi-gudang dan stock opname' },
     finance: { title: 'Laporan Keuangan', subtitle: 'Laba rugi, arus kas, dan rincian pendapatan' },
-    payroll: { title: 'Komisi & Gaji Staf', subtitle: 'Ringkasan komisi, jadwal, dan penggajian staf' },
     users: { title: 'Akun & Staf', subtitle: 'Jadwal kerja, komisi, dan hak akses (RBAC)' },
   };
 
@@ -106,7 +104,7 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
           </div>
 
           {/* Quick POS */}
-          {['owner', 'admin', 'demo'].includes(userRole) && (
+          {userRole !== 'staff' && (
             <button onClick={() => setActiveTab('pos')} className="hidden sm:inline-flex btn-brand whitespace-nowrap">
               <PlusCircle className="w-4 h-4" /> <span className="hidden xl:inline">Pesanan Baru</span><span className="xl:hidden">Pesanan</span>
             </button>
@@ -206,7 +204,7 @@ export const Header = ({ onOpenMenu, onOpenSearch }) => {
               <div className="absolute right-0 mt-2 w-64 bg-white rounded-3xl shadow-luxury border border-ivory-300 p-2 z-50 animate-fadeUp">
                 <div className="p-3 border-b border-ivory-200">
                   <div className="text-xs font-bold text-charcoal-900">{currentUser?.name || displayName}</div>
-                  <div className="text-[10px] text-charcoal-400">{currentUser?.email || 'demo@pusalon.co.id'}</div>
+                  <div className="text-[10px] text-charcoal-400">{currentUser?.email || 'Akun'}</div>
                   <div className="mt-2 flex items-center gap-1.5">
                     <span className="chip bg-champagne-50 text-champagne-700 border border-champagne-200 capitalize">
                       <Shield className="w-3 h-3" /> {userRole}

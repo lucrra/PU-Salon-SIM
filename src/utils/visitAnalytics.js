@@ -139,7 +139,21 @@ export const clearDemoVisits = () => {
   if (hasStorage()) localStorage.setItem(VISIT_DEMO_FLAG, '1');
 };
 
-export const createDemoVisitEvents = ({ days = 14, now = Date.now() } = {}) => {
+/**
+ * Isi riwayat kunjungan awal dengan data contoh deterministik (sekali saja)
+ * supaya grafik engagement tidak kosong pada instalasi demo.
+ * Semua event diberi tanda demo: true dan bisa dihapus dari UI.
+ */
+export const ensureDemoVisits = ({ days = 14 } = {}) => {
+  if (!hasStorage()) return 0;
+  if (localStorage.getItem(VISIT_DEMO_FLAG) === '1') return 0;
+  const existing = readVisitEvents();
+  const realEvents = existing.filter((e) => !e.demo).length;
+  if (realEvents >= 5) {
+    localStorage.setItem(VISIT_DEMO_FLAG, '1');
+    return 0;
+  }
+
   let lcg = 20261214;
   const rnd = () => {
     lcg = (lcg * 1103515245 + 12345) % 2147483648;
@@ -164,11 +178,11 @@ export const createDemoVisitEvents = ({ days = 14, now = Date.now() } = {}) => {
     ['dashboard', 'payroll'],
   ];
 
-  const currentDate = new Date(now);
+  const now = new Date();
   const events = [];
 
   for (let d = days - 1; d >= 0; d -= 1) {
-    const day = new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate() - d);
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - d);
     const weekendBoost = [0, 6].includes(day.getDay()) ? 4 : 0;
     const sessions = 5 + Math.floor(rnd() * 8) + weekendBoost;
 
@@ -195,22 +209,6 @@ export const createDemoVisitEvents = ({ days = 14, now = Date.now() } = {}) => {
     }
   }
 
-  return events;
-};
-
-/**
- * Seed synthetic visits into the local analytics history once.
- */
-export const ensureDemoVisits = ({ days = 14 } = {}) => {
-  if (!hasStorage()) return 0;
-  if (localStorage.getItem(VISIT_DEMO_FLAG) === '1') return 0;
-  const existing = readVisitEvents();
-  const realEvents = existing.filter((e) => !e.demo).length;
-  if (realEvents >= 5) {
-    localStorage.setItem(VISIT_DEMO_FLAG, '1');
-    return 0;
-  }
-  const events = createDemoVisitEvents({ days });
   writeVisitEvents([...readVisitEvents(), ...events]);
   localStorage.setItem(VISIT_DEMO_FLAG, '1');
   return events.length;

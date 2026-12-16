@@ -52,14 +52,14 @@ const buildFollowUpMessage = (customer, idleDays, salonProfile) => {
 };
 
 export const FollowUpPanel = () => {
-  const { customers, salonProfile, setActiveTab, showToast, canRevealPII, isDemoMode } = useApp();
+  const { customers, salonProfile, setActiveTab, showToast, canRevealPII } = useApp();
   const [threshold, setThreshold] = useState(45);
-  const [log, setLog] = useState(() => isDemoMode ? {} : readLog());
+  const [log, setLog] = useState(readLog);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    setLog(isDemoMode ? {} : readLog());
-  }, [isDemoMode]);
+    setLog(readLog());
+  }, []);
 
   const passive = useMemo(() => {
     return (customers || [])
@@ -79,7 +79,6 @@ export const FollowUpPanel = () => {
   const markContacted = (customerId) => {
     const next = { ...log, [customerId]: new Date().toISOString() };
     setLog(next);
-    if (isDemoMode) return;
     try {
       localStorage.setItem(LOG_KEY, JSON.stringify(next));
     } catch {
@@ -88,10 +87,6 @@ export const FollowUpPanel = () => {
   };
 
   const handleWhatsApp = (customer, idleDays) => {
-    if (isDemoMode) {
-      showToast('info', 'Mode Demo', 'Pengiriman WhatsApp dinonaktifkan dalam simulasi.');
-      return;
-    }
     const message = buildFollowUpMessage(customer, idleDays, salonProfile);
     openWhatsApp(customer.phone, message);
     markContacted(customer.id);

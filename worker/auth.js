@@ -94,7 +94,7 @@ export const isManager = (session) => session?.role === 'owner' || session?.role
 export const isOwner = (session) => session?.role === 'owner';
 
 export function filterStateForUser(state, user) {
-  if (user.role === 'staff') {
+  if (user?.role === 'staff') {
     const staff = user.staff_id
       ? state.staff?.filter((member) => member.id === user.staff_id) || []
       : [];
@@ -112,16 +112,17 @@ export function filterStateForUser(state, user) {
       appointments
     };
   }
-  if (user.role === 'admin') {
+  if (user?.role === 'admin') {
     const safeState = { ...state };
     delete safeState.finances;
     return safeState;
   }
-  return state;
+  if (user?.role === 'owner') return state;
+  return {};
 }
 
 export function canAccessApi(session, method, pathname) {
-  if (!session) return false;
+  if (!session || !['owner', 'admin', 'staff'].includes(session.role)) return false;
   if (pathname === '/api/auth/me' && method === 'GET') return true;
   if (pathname === '/api/auth/password' && method === 'PUT') return true;
   if (pathname === '/api/auth/users' || pathname.startsWith('/api/auth/users/')) return isOwner(session);

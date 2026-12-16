@@ -86,8 +86,7 @@ export const CRMModule = () => {
     sheetsSyncing,
     syncCustomersToSheets,
     salonProfile,
-    showToast,
-    isDemoMode
+    showToast
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -547,9 +546,8 @@ export const CRMModule = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => openWhatsApp(selectedCustomer.phone, buildCustomerPromoMessage(selectedCustomer, getCustomerBirthdayStatus(selectedCustomer.birthday), salonProfile))}
-                    disabled={isDemoMode || !canRevealPII || !selectedCustomer.phone}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-xl transition-colors disabled:opacity-40"
-                    title={isDemoMode ? 'Pengiriman WhatsApp nonaktif dalam demo' : 'Kirim Pesan / Promo Ulang Tahun via WhatsApp'}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-xl transition-colors"
+                    title="Kirim Pesan / Promo Ulang Tahun via WhatsApp"
                   >
                     <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                   </button>

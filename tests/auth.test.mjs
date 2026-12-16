@@ -9,6 +9,7 @@ import {
   verifyPassword
 } from '../worker/auth.js';
 import { createToken, verifyToken } from '../worker/index.js';
+import { canRoleAccessTab } from '../src/utils/authSecurity.js';
 
 test('password storage uses salted, slow hashes and verifies the original password', async () => {
   const first = await hashPassword('a-long-unique-password');
@@ -31,6 +32,7 @@ test('API permissions are enforced by role and method', () => {
   const owner = { role: 'owner' };
   const admin = { role: 'admin' };
   const staff = { role: 'staff' };
+  const demo = { role: 'demo' };
 
   assert.equal(canAccessApi(owner, 'POST', '/api/state/reset'), true);
   assert.equal(canAccessApi(admin, 'POST', '/api/state/reset'), false);
@@ -43,6 +45,14 @@ test('API permissions are enforced by role and method', () => {
   assert.equal(canAccessApi(admin, 'PUT', '/api/state/finances'), false);
   assert.equal(canAccessApi(owner, 'PUT', '/api/state/finances'), true);
   assert.equal(canAccessApi(admin, 'POST', '/api/stock/transfer'), true);
+  assert.equal(canAccessApi(demo, 'GET', '/api/state'), false);
+  assert.equal(canAccessApi(demo, 'POST', '/api/state/reset'), false);
+});
+
+test('unrecognized demo role does not inherit Owner navigation permissions', () => {
+  assert.equal(canRoleAccessTab('demo', 'booking'), true);
+  assert.equal(canRoleAccessTab('demo', 'finance'), false);
+  assert.equal(canRoleAccessTab('demo', 'users'), false);
 });
 
 test('server filters staff state and strips customer contact fields', () => {
@@ -67,6 +77,7 @@ test('server filters staff state and strips customer contact fields', () => {
   const adminState = filterStateForUser(state, { role: 'admin' });
   assert.equal('finances' in adminState, false);
   assert.equal('finances' in filterStateForUser(state, { role: 'owner' }), true);
+  assert.deepEqual(filterStateForUser(state, { role: 'demo' }), {});
 });
 
 test('session tokens are signed and reject modified payloads', async () => {
