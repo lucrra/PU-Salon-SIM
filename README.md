@@ -5,8 +5,8 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 ---
 ## Link Website : https://pu-salon-sim.pusalon.workers.dev 
 
-email : pusalonbarbershop@gmail.com
-pass : Pusalonbarbershop123#
+e-mail : pusalonbarbershop@gmail.com
+password : Pusalonbarbershop123#
 
 ## 💈 Profil Bisnis & Jam Operasional
 
