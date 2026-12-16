@@ -4,7 +4,7 @@ import { Printer, X, CheckCircle, Share2, Sparkles } from 'lucide-react';
 import { buildReceiptMessage, openWhatsApp } from '../../utils/whatsapp';
 
 export const ReceiptModal = () => {
-  const { activeReceipt, setActiveReceipt, salonProfile, customers, showToast } = useApp();
+  const { activeReceipt, setActiveReceipt, salonProfile, customers, showToast, isDemoMode } = useApp();
 
   if (!activeReceipt) return null;
 
@@ -13,6 +13,10 @@ export const ReceiptModal = () => {
   };
 
   const copyWhatsAppText = () => {
+    if (isDemoMode) {
+      showToast('info', 'Mode Demo', 'Pengiriman struk ke WhatsApp dinonaktifkan dalam simulasi.');
+      return;
+    }
     const text = buildReceiptMessage(activeReceipt, salonProfile);
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});

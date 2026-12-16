@@ -31,6 +31,7 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
     appointments,
     requisitions,
     currentUser,
+    isDemoMode,
     logout
   } = useApp();
 
@@ -38,33 +39,33 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
     {
       label: 'Ringkasan',
       items: [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['owner', 'admin', 'staff'] },
-        { id: 'analytics', label: 'Analitik Website', icon: Activity, roles: ['owner', 'admin'] },
-        { id: 'finance', label: 'Laporan Keuangan', icon: Coins, roles: ['owner'] },
-        { id: 'payroll', label: 'Komisi & Gaji Staf', icon: Wallet, roles: ['owner'] },
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['owner', 'admin', 'staff', 'demo'] },
+        { id: 'analytics', label: 'Analitik Website', icon: Activity, roles: ['owner', 'admin', 'demo'] },
+        { id: 'finance', label: 'Laporan Keuangan', icon: Coins, roles: ['owner', 'demo'] },
+        { id: 'payroll', label: 'Komisi & Gaji Staf', icon: Wallet, roles: ['owner', 'demo'] },
       ],
     },
     {
       label: 'Operasional',
       items: [
-        { id: 'booking', label: 'Booking & Jadwal', icon: CalendarDays, roles: ['owner', 'admin', 'staff'], badge: appointments.filter(a => a.status === 'pending').length },
-        { id: 'pricelist', label: 'Layanan & Price List', icon: BookOpen, roles: ['owner', 'admin', 'staff'] },
-        { id: 'pos', label: 'Transaksi (Kasir)', icon: ShoppingBag, roles: ['owner', 'admin'] },
-        { id: 'crm', label: 'Pelanggan', icon: Users, roles: ['owner', 'admin'] },
+        { id: 'booking', label: 'Booking & Jadwal', icon: CalendarDays, roles: ['owner', 'admin', 'staff', 'demo'], badge: appointments.filter(a => a.status === 'pending').length },
+        { id: 'pricelist', label: 'Layanan & Price List', icon: BookOpen, roles: ['owner', 'admin', 'staff', 'demo'] },
+        { id: 'pos', label: 'Transaksi (Kasir)', icon: ShoppingBag, roles: ['owner', 'admin', 'demo'] },
+        { id: 'crm', label: 'Pelanggan', icon: Users, roles: ['owner', 'admin', 'demo'] },
       ],
     },
     {
       label: 'Produk & Pemasok',
       items: [
-        { id: 'inventory', label: 'Produk & Stok', icon: Package, roles: ['owner', 'admin'], badge: products.filter(p => p.currentStock <= p.minStock).length, badgeColor: 'bg-rose-500' },
-        { id: 'procurement', label: 'Pemasok & PO', icon: Truck, roles: ['owner', 'admin'] },
-        { id: 'scm', label: 'Gudang (SCM)', icon: Warehouse, roles: ['owner', 'admin'], badge: requisitions.filter(r => r.status === 'pending').length },
+        { id: 'inventory', label: 'Produk & Stok', icon: Package, roles: ['owner', 'admin', 'demo'], badge: products.filter(p => p.currentStock <= p.minStock).length, badgeColor: 'bg-rose-500' },
+        { id: 'procurement', label: 'Pemasok & PO', icon: Truck, roles: ['owner', 'admin', 'demo'] },
+        { id: 'scm', label: 'Gudang (SCM)', icon: Warehouse, roles: ['owner', 'admin', 'demo'], badge: requisitions.filter(r => r.status === 'pending').length },
       ],
     },
     {
       label: 'Sistem',
       items: [
-        { id: 'users', label: 'Akun & Staf', icon: ShieldCheck, roles: ['owner', 'admin'] },
+        { id: 'users', label: 'Akun & Staf', icon: ShieldCheck, roles: ['owner', 'admin', 'demo'] },
       ],
     },
   ];
@@ -192,7 +193,9 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
             <div className="absolute -right-6 -bottom-8 w-24 h-24 rounded-full bg-white/15 blur-xl" />
             <Sparkles className="w-4 h-4 mb-2 text-white/90" />
             <div className="text-xs font-bold leading-snug">Buku Menu & Price List</div>
-            <p className="text-[10px] text-white/80 mt-1 leading-snug">10 kategori layanan siap dipesan pelanggan.</p>
+            <p className="text-[10px] text-white/80 mt-1 leading-snug">
+              {isDemoMode ? 'Katalog contoh untuk presentasi.' : '10 kategori layanan siap dipesan pelanggan.'}
+            </p>
             <button
               onClick={() => go('pricelist')}
               className="mt-2.5 w-full rounded-xl bg-white/95 text-champagne-700 text-[11px] font-bold py-1.5 hover:bg-white transition"
@@ -217,14 +220,16 @@ export const Sidebar = ({ mobileOpen = false, onClose }) => {
             </button>
           </div>
 
-          <button
-            onClick={resetAllData}
-            className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] font-semibold text-charcoal-400 hover:text-champagne-600 rounded-lg transition-colors"
-            title="Reset semua data ke kondisi demo awal"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset Demo Data
-          </button>
+          {userRole !== 'demo' && (
+            <button
+              onClick={resetAllData}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] font-semibold text-charcoal-400 hover:text-champagne-600 rounded-lg transition-colors"
+              title="Reset semua data ke kondisi demo awal"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset Demo Data
+            </button>
+          )}
           <div className="text-center text-[9px] text-charcoal-300">PU Salon ERP v2.0</div>
         </div>
       </aside>

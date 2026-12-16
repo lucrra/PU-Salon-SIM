@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Sparkles,
@@ -10,48 +10,50 @@ import {
   ShieldCheck,
   Star,
   MapPin,
-  Clock
+  Clock,
+  Crown,
+  Scissors
 } from 'lucide-react';
 import { LOGIN_IMAGE } from '../../data/priceList';
 
 export const AuthModule = () => {
-  const { login, bootstrapOwner, salonProfile } = useApp();
+  const { login, enterDemoMode, salonProfile } = useApp();
   const salonAddress = salonProfile?.address || 'Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [bootstrapSecret, setBootstrapSecret] = useState('');
-  const [authStatus, setAuthStatus] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [demoRoleLoading, setDemoRoleLoading] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    fetch('/api/auth/status', { cache: 'no-store' })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.error || 'Status autentikasi tidak tersedia.');
-        if (active) setAuthStatus(data);
-      })
-      .catch(() => {
-        if (active) setAuthStatus({ unavailable: true });
-      });
-    return () => { active = false; };
-  }, []);
+  const demoRoles = [
+    { role: 'owner', label: 'Owner', detail: 'Semua menu', icon: Crown },
+    { role: 'admin', label: 'Admin', detail: 'Operasional', icon: ShieldCheck },
+    { role: 'staff', label: 'Staf', detail: 'Booking & layanan', icon: Scissors }
+  ];
+
+  const handleDemo = async (role) => {
+    setError('');
+    setDemoRoleLoading(role);
+    try {
+      const res = await enterDemoMode(role);
+      if (!res?.success) setError(res?.message || 'Mode demo tidak dapat dibuka.');
+    } catch {
+      setError('Mode demo tidak dapat dibuka. Silakan coba lagi.');
+    } finally {
+      setDemoRoleLoading('');
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const res = authStatus?.initialized
-        ? await login({ email, password })
-        : await bootstrapOwner({ name, email, password, bootstrapSecret });
+      const res = await login({ email, password });
       if (!res.success) setError(res.message);
-      else if (!authStatus?.initialized) setAuthStatus({ ...authStatus, initialized: true });
     } catch {
-      setError('Terjadi kesalahan saat menghubungi server. Silakan coba lagi.');
+      setError('Terjadi kesalahan saat masuk. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -136,47 +138,52 @@ export const AuthModule = () => {
           <div className="relative overflow-hidden rounded-3xl bg-white/95 backdrop-blur-sm border border-champagne-200/80 shadow-card p-7 sm:p-9">
             <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-champagne-400 via-pink-400 to-emerald-400" />
             <div className="pointer-events-none absolute -top-16 -right-16 w-44 h-44 rounded-full bg-gradient-to-br from-pink-100 to-champagne-100 opacity-80 blur-2xl" />
-            <div className="relative mb-7">
+            <div className="relative mb-6">
               <span className="chip bg-gradient-to-r from-champagne-100 to-pink-100 text-champagne-700 border border-champagne-200 mb-2.5">
-                <Sparkles className="w-3.5 h-3.5" /> Portal Internal
+                <Sparkles className="w-3.5 h-3.5" /> Akses Demo
               </span>
-              <h2 className="font-display text-2xl font-bold text-charcoal-900">
-                {authStatus?.initialized === false ? 'Buat Akun Owner' : 'Masuk ke Sistem'}
-              </h2>
+              <h2 className="font-display text-2xl font-bold text-charcoal-900">Masuk ke Sistem</h2>
               <p className="text-xs text-charcoal-500 mt-1.5">
-                {authStatus?.initialized === false
-                  ? 'Inisialisasi akun Owner pertama menggunakan bootstrap secret yang dikonfigurasi di server.'
-                  : 'Gunakan akun salon Anda untuk mengakses dashboard operasional.'}
+                Klik peran di bawah untuk <span className="font-semibold text-charcoal-700">langsung masuk</span>. Tidak perlu mendaftar atau membuat akun Owner.
               </p>
             </div>
 
+            <div className="grid grid-cols-3 gap-2">
+              {demoRoles.map(({ role, label, detail, icon: Icon }) => (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => handleDemo(role)}
+                  disabled={loading || Boolean(demoRoleLoading)}
+                  className="rounded-2xl border border-champagne-200 bg-gradient-to-b from-white to-champagne-50/60 hover:from-champagne-50 hover:to-pink-50 px-2 py-3 text-center transition disabled:opacity-60"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-xl bg-white border border-champagne-200 flex items-center justify-center text-champagne-700 shadow-sm">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="text-[12px] font-bold text-charcoal-900 mt-2">
+                    {demoRoleLoading === role ? 'Membuka…' : label}
+                  </div>
+                  <div className="text-[9px] text-charcoal-500 mt-0.5">{detail}</div>
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-charcoal-400 mt-2.5 leading-relaxed">
+              Memakai data contoh. Perubahan hanya sementara dan tidak menyentuh data asli.
+            </p>
+
+            {error && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[11px] font-medium text-rose-700 mt-4">
+                {error}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-charcoal-400 mt-6 mb-4">
+              <span className="h-px flex-1 bg-ivory-300" />
+              sudah punya akun? masuk manual
+              <span className="h-px flex-1 bg-ivory-300" />
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-4">
-              {authStatus?.initialized === false && (
-                <>
-                  <label className="block">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">Nama Owner</span>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      maxLength={120}
-                      className="w-full mt-1.5 px-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm"
-                      required
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">Bootstrap Secret</span>
-                    <input
-                      type="password"
-                      value={bootstrapSecret}
-                      onChange={(e) => setBootstrapSecret(e.target.value)}
-                      className="w-full mt-1.5 px-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm"
-                      autoComplete="off"
-                      required
-                    />
-                  </label>
-                </>
-              )}
               <label className="block">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">Email</span>
                 <div className="relative mt-1.5">
@@ -200,9 +207,7 @@ export const AuthModule = () => {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={authStatus?.initialized === false ? 'Minimal 12 karakter' : 'Password'}
-                    minLength={authStatus?.initialized === false ? 12 : undefined}
-                    autoComplete={authStatus?.initialized === false ? 'new-password' : 'current-password'}
+                    placeholder="••••••••"
                     className="w-full pl-10 pr-11 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition"
                     required
                   />
@@ -217,35 +222,19 @@ export const AuthModule = () => {
                 </div>
               </label>
 
-              {error && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[11px] font-medium text-rose-700">
-                  {error}
-                </div>
-              )}
-
               <button
                 type="submit"
-                disabled={loading || !authStatus || authStatus.unavailable || !authStatus.authConfigured || (authStatus.initialized === false && !authStatus.bootstrapEnabled)}
+                disabled={loading || Boolean(demoRoleLoading)}
                 className="btn-brand w-full py-3 text-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {loading ? 'Memverifikasi…' : authStatus?.initialized === false ? 'Inisialisasi Owner' : 'Masuk ke Dashboard'}
+                {loading ? 'Memverifikasi…' : 'Masuk ke Dashboard'}
                 {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
-
-            {authStatus?.unavailable && (
-              <p className="mt-4 text-xs text-rose-700">Layanan autentikasi server tidak tersedia.</p>
-            )}
-            {authStatus && !authStatus.authConfigured && (
-              <p className="mt-4 text-xs text-rose-700">AUTH_SECRET belum dikonfigurasi pada Worker.</p>
-            )}
-            {authStatus?.initialized === false && !authStatus.bootstrapEnabled && (
-              <p className="mt-4 text-xs text-rose-700">BOOTSTRAP_SECRET belum dikonfigurasi pada Worker.</p>
-            )}
           </div>
 
           <p className="text-center text-[10px] text-charcoal-400 mt-5">
-            PU Salon & Barbershop ERP · © {new Date().getFullYear()}
+            PU Salon & Barbershop ERP · © {new Date().getFullYear()} · Data simulasi tersimpan lokal di perangkat Anda
           </p>
         </div>
       </div>

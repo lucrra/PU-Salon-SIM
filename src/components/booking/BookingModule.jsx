@@ -34,7 +34,8 @@ export const BookingModule = () => {
     checkOperatingHours,
     userRole,
     activeStaffId,
-    privacyMode
+    privacyMode,
+    isDemoMode
   } = useApp();
 
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'calendar'
@@ -77,8 +78,8 @@ export const BookingModule = () => {
   // Filtered Appointments
   const filteredAppointments = appointments.filter(apt => {
     const matchesSearch = apt.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          apt.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          apt.customerPhone.includes(searchQuery);
+                          String(apt.code || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          String(apt.customerPhone || '').includes(searchQuery);
     const matchesStatus = statusFilter === 'all' || apt.status === statusFilter;
     const matchesStaff = (userRole === 'staff' ? apt.staffId === activeStaffId : (staffFilter === 'all' || apt.staffId === staffFilter));
     const matchesDate = viewMode === 'calendar' ? apt.date === selectedDate : true;
@@ -318,8 +319,9 @@ export const BookingModule = () => {
                             {apt.status !== 'completed' && apt.status !== 'cancelled' && (
                               <button
                                 onClick={() => openWhatsApp(apt.customerPhone, buildBookingReminderMessage(apt, salonProfile))}
+                                disabled={isDemoMode}
                                 className="p-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg transition-colors shrink-0"
-                                title="Kirim Pengingat Jadwal via WhatsApp"
+                                title={isDemoMode ? 'Pengiriman WhatsApp nonaktif dalam demo' : 'Kirim Pengingat Jadwal via WhatsApp'}
                               >
                                 <MessageCircle className="w-3 h-3" />
                               </button>
@@ -372,7 +374,7 @@ export const BookingModule = () => {
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-charcoal-800">{apt.serviceNames.join(', ')}</div>
-                        <div className="text-[10px] text-charcoal-400">Rp {apt.totalAmount.toLocaleString('id-ID')}</div>
+                        <div className="text-[10px] text-charcoal-400">Rp {Number(apt.totalAmount || 0).toLocaleString('id-ID')}</div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-charcoal-900">{apt.staffName}</div>

@@ -39,6 +39,25 @@ export const ROLE_ALLOWED_TABS = {
   staff: ['dashboard', 'booking', 'pricelist']
 };
 
+export const PUBLIC_DEMO_CREDENTIALS = {
+  email: 'demo@pusalon.co.id',
+  password: 'demo-publik-01'
+};
+
+// Profil untuk masuk sekali klik sebagai peran tertentu tanpa membuat akun.
+// Seluruhnya memakai data simulasi (mode demo publik), bukan akun server.
+export const DEMO_ROLE_PROFILES = {
+  owner: { id: 'public-demo-owner', email: 'owner-demo@pusalon.co.id', name: 'Owner Demo', label: 'Owner' },
+  admin: { id: 'public-demo-admin', email: 'admin-demo@pusalon.co.id', name: 'Admin Demo', label: 'Admin' },
+  staff: { id: 'public-demo-staff', email: 'staff-demo@pusalon.co.id', name: 'Staf Demo', label: 'Staf' }
+};
+
+export const isDemoRole = (role) => Object.hasOwn(DEMO_ROLE_PROFILES, role);
+
+export const isPublicDemoLogin = (email, password) =>
+  String(email || '').trim().toLowerCase() === PUBLIC_DEMO_CREDENTIALS.email &&
+  password === PUBLIC_DEMO_CREDENTIALS.password;
+
 export const canRoleAccessTab = (role, tabId) => {
   const allowed = ROLE_ALLOWED_TABS[role] || ROLE_ALLOWED_TABS.staff;
   return allowed.includes(tabId);
