@@ -7,7 +7,7 @@ Sistem Informasi Manajemen Enterprise Resource Planning (ERP) modern, responsif,
 ## 💈 Profil Bisnis & Jam Operasional
 
 - **Nama Usaha**: PU Salon & Barbershop
-- **Jenis Usaha**: Salon Kecantikan & Barbershop Premium
+- **Jenis Usaha**: Salon Kecantikan & Barbershop 
 - **Lokasi**: Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275
 - **Tim Staf (3 Orang)**:
   1. **Budi Santoso** - Senior Barber (Gentlemen Cut, Fade, Beard Sculpting & Hot Towel)
