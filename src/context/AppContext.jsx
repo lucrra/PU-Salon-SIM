@@ -167,6 +167,16 @@ export const AppProvider = ({ children }) => {
     }).catch(() => {});
   };
 
+  // Kirim operasi atomik ke endpoint relasional D1 (transaksi, booking, stok).
+  const postApi = (path, method, body) => {
+    if (!dbHydratedRef.current || !authTokenRef.current) return;
+    fetch(path, {
+      method,
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body)
+    }).catch(() => {});
+  };
+
   // Hidrasi dari D1 setelah login (token tersedia). Jika kosong, seed data awal.
   // Catatan: role & activeStaffId tidak ikut disinkronkan (khusus sesi perangkat).
   useEffect(() => {
@@ -297,17 +307,17 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { localStorage.setItem('pu_salon_staff', JSON.stringify(staff)); syncKeyToD1('staff', staff); }, [staff]);
   useEffect(() => { localStorage.setItem('pu_salon_services', JSON.stringify(services)); syncKeyToD1('services', services); }, [services]);
   useEffect(() => { localStorage.setItem('pu_salon_priceCategoryImages', JSON.stringify(priceCategoryImages)); syncKeyToD1('priceCategoryImages', priceCategoryImages); }, [priceCategoryImages]);
-  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); syncKeyToD1('products', products); }, [products]);
-  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); syncKeyToD1('batches', batches); }, [batches]);
+  useEffect(() => { localStorage.setItem('pu_salon_products', JSON.stringify(products)); }, [products]);
+  useEffect(() => { localStorage.setItem('pu_salon_batches', JSON.stringify(batches)); }, [batches]);
   useEffect(() => { localStorage.setItem('pu_salon_customers', JSON.stringify(customers)); syncKeyToD1('customers', customers); }, [customers]);
-  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); syncKeyToD1('appointments', appointments); }, [appointments]);
-  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); syncKeyToD1('transactions', transactions); }, [transactions]);
+  useEffect(() => { localStorage.setItem('pu_salon_appointments', JSON.stringify(appointments)); }, [appointments]);
+  useEffect(() => { localStorage.setItem('pu_salon_transactions', JSON.stringify(transactions)); }, [transactions]);
   useEffect(() => { localStorage.setItem('pu_salon_suppliers', JSON.stringify(suppliers)); syncKeyToD1('suppliers', suppliers); }, [suppliers]);
   useEffect(() => { localStorage.setItem('pu_salon_pos', JSON.stringify(purchaseOrders)); syncKeyToD1('pos', purchaseOrders); }, [purchaseOrders]);
   useEffect(() => { localStorage.setItem('pu_salon_finances', JSON.stringify(financialRecords)); syncKeyToD1('finances', financialRecords); }, [financialRecords]);
-  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); syncKeyToD1('movements', movements); }, [movements]);
+  useEffect(() => { localStorage.setItem('pu_salon_movements', JSON.stringify(movements)); }, [movements]);
   useEffect(() => { localStorage.setItem('pu_salon_warehouses', JSON.stringify(warehouses)); syncKeyToD1('warehouses', warehouses); }, [warehouses]);
-  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); syncKeyToD1('warehouseStock', warehouseStock); }, [warehouseStock]);
+  useEffect(() => { localStorage.setItem('pu_salon_warehouseStock', JSON.stringify(warehouseStock)); }, [warehouseStock]);
   useEffect(() => { warehouseStockRef.current = warehouseStock; }, [warehouseStock]);
   useEffect(() => { localStorage.setItem('pu_salon_requisitions', JSON.stringify(requisitions)); syncKeyToD1('requisitions', requisitions); }, [requisitions]);
   useEffect(() => { localStorage.setItem('pu_salon_goodsReceipts', JSON.stringify(goodsReceipts)); syncKeyToD1('goodsReceipts', goodsReceipts); }, [goodsReceipts]);
@@ -963,6 +973,7 @@ export const AppProvider = ({ children }) => {
     };
 
     setAppointments(prev => [newApt, ...prev]);
+    postApi('/api/appointments', 'POST', { appointment: newApt });
     showToast('success', 'Reservasi Berhasil', `Janji temu #${newApt.code} untuk ${newApt.customerName} telah dibuat.`);
     return { success: true, appointment: newApt };
   };
@@ -974,6 +985,7 @@ export const AppProvider = ({ children }) => {
       }
       return apt;
     }));
+    postApi(`/api/appointments/${encodeURIComponent(id)}`, 'PATCH', { status: newStatus });
     showToast('info', 'Status Diperbarui', `Status janji temu diubah menjadi: ${newStatus.toUpperCase()}`);
   };
 
@@ -1039,6 +1051,17 @@ export const AppProvider = ({ children }) => {
     if (result.movementRows.length > 0) {
       setMovements(prev => [...result.movementRows, ...prev]);
     }
+    postApi('/api/stock/deduct', 'POST', {
+      stockDeductions: [
+        {
+          productId,
+          qty: qtyToDeduct,
+          batchDeductions: result.deductedBatches.map(b => ({ batchId: b.batchId, qty: b.qty })),
+          warehouseDeductions: result.allocations
+        }
+      ],
+      movements: result.movementRows
+    });
   };
 
   // 4. POS Transaction Checkout Engine
@@ -1088,6 +1111,13 @@ export const AppProvider = ({ children }) => {
       setAppointments(nextAppointments);
     }
 
+    postApi('/api/pos/checkout', 'POST', {
+      transaction: newTransaction,
+      stockDeductions: result.stockDeductions,
+      movements: result.newMovements,
+      appointmentId: payload.appointmentId || null
+    });
+
     setActiveReceipt(newTransaction);
     const loyaltyNote = payload.customerId
       ? ` • +${newTransaction.pointsEarned} poin CRM${newTransaction.tierUpgraded ? ` • Naik ke ${newTransaction.tierAfter}` : ''}`
@@ -1133,16 +1163,19 @@ export const AppProvider = ({ children }) => {
 
     // 2. Create FIFO Batches, increase stock & warehouse allocation
     const newBatchesToAdd = [];
+    const newMovementsToAdd = [];
     po.items.forEach(item => {
       const batchNo = `BATCH-${today.replace(/-/g,'')}-${Math.floor(10 + Math.random() * 90)}`;
       newBatchesToAdd.push({
         id: `btc-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         productId: item.productId,
         batchNo: batchNo,
+        batchNumber: batchNo,
         dateIn: today,
         initialQty: item.qty,
         remainingQty: item.qty,
         costPrice: item.unitPrice,
+        unitCost: item.unitPrice,
         expiryDate: new Date(Date.now() + 365*2*24*60*60*1000).toISOString().slice(0, 10), // +2 years
         supplierId: po.supplierId,
         warehouseId: targetWarehouseId
@@ -1170,24 +1203,31 @@ export const AppProvider = ({ children }) => {
         }];
       });
 
+      const mov = {
+        id: `mov-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        date: today,
+        productId: item.productId,
+        productName: item.productName,
+        type: 'in',
+        qty: item.qty,
+        reference: po.poNumber,
+        warehouseId: targetWarehouseId,
+        notes: `Penerimaan Barang Supplier (${po.supplierName})`
+      };
+      newMovementsToAdd.push(mov);
+
       // Log movement
-      setMovements(prevMoves => [
-        {
-          id: `mov-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-          date: today,
-          productId: item.productId,
-          productName: item.productName,
-          type: 'in',
-          qty: item.qty,
-          reference: po.poNumber,
-          warehouseId: targetWarehouseId,
-          notes: `Penerimaan Barang Supplier (${po.supplierName})`
-        },
-        ...prevMoves
-      ]);
+      setMovements(prevMoves => [mov, ...prevMoves]);
     });
 
     setBatches(prev => [...newBatchesToAdd, ...prev]);
+
+    postApi('/api/stock/receive', 'POST', {
+      warehouseId: targetWarehouseId,
+      items: po.items,
+      batches: newBatchesToAdd,
+      movements: newMovementsToAdd
+    });
 
     // 3. Record goods receipt (dokumen penerimaan barang)
     const newReceipt = {
@@ -1386,31 +1426,38 @@ export const AppProvider = ({ children }) => {
       notes: notes || ''
     }, ...prev]);
 
-    setMovements(prev => [
-      {
-        id: `mov-${Date.now()}-out`,
-        date: today,
-        productId,
-        productName: product.name,
-        type: 'out',
-        qty: qtyNum,
-        reference: number,
-        warehouseId: fromWarehouseId,
-        notes: `Transfer keluar ke ${toName}`
-      },
-      {
-        id: `mov-${Date.now()}-in`,
-        date: today,
-        productId,
-        productName: product.name,
-        type: 'in',
-        qty: qtyNum,
-        reference: number,
-        warehouseId: toWarehouseId,
-        notes: `Transfer masuk dari ${fromName}`
-      },
-      ...prev
-    ]);
+    const movementOut = {
+      id: `mov-${Date.now()}-out`,
+      date: today,
+      productId,
+      productName: product.name,
+      type: 'out',
+      qty: qtyNum,
+      reference: number,
+      warehouseId: fromWarehouseId,
+      notes: `Transfer keluar ke ${toName}`
+    };
+    const movementIn = {
+      id: `mov-${Date.now()}-in`,
+      date: today,
+      productId,
+      productName: product.name,
+      type: 'in',
+      qty: qtyNum,
+      reference: number,
+      warehouseId: toWarehouseId,
+      notes: `Transfer masuk dari ${fromName}`
+    };
+
+    setMovements(prev => [movementOut, movementIn, ...prev]);
+    postApi('/api/stock/transfer', 'POST', {
+      fromWarehouseId,
+      toWarehouseId,
+      productId,
+      qty: qtyNum,
+      movementOut,
+      movementIn
+    });
 
     showToast('success', 'Transfer Stok Berhasil', `${qtyNum} ${product.unit} ${product.name} dipindahkan dari ${fromName} ke ${toName}.`);
     return { success: true };
@@ -1453,8 +1500,9 @@ export const AppProvider = ({ children }) => {
       approvedBy: 'Owner'
     }, ...prev]);
 
+    let adjMovement = null;
     if (difference !== 0) {
-      setMovements(prev => [{
+      adjMovement = {
         id: `mov-${Date.now()}`,
         date: today,
         productId,
@@ -1464,8 +1512,17 @@ export const AppProvider = ({ children }) => {
         reference: number,
         warehouseId,
         notes: `Penyesuaian stock opname ${whName} (${difference > 0 ? '+' : ''}${difference})`
-      }, ...prev]);
+      };
+      setMovements(prev => [adjMovement, ...prev]);
     }
+
+    postApi('/api/stock/adjust', 'POST', {
+      warehouseId,
+      productId,
+      physicalQty: physical,
+      difference,
+      movement: adjMovement
+    });
 
     showToast(
       'success',
@@ -1528,7 +1585,7 @@ export const AppProvider = ({ children }) => {
       return p;
     }));
 
-    setMovements(prev => [{
+    const returnMovement = {
       id: `mov-${Date.now()}`,
       date: today,
       productId,
@@ -1538,7 +1595,21 @@ export const AppProvider = ({ children }) => {
       reference: number,
       warehouseId,
       notes: `Retur pemasok ${supplier?.name || 'Supplier'}: ${reason}`
-    }, ...prev]);
+    };
+
+    setMovements(prev => [returnMovement, ...prev]);
+
+    postApi('/api/stock/deduct', 'POST', {
+      stockDeductions: [
+        {
+          productId,
+          qty: returnQty,
+          batchDeductions: [],
+          warehouseDeductions: [{ warehouseId, qty: returnQty }]
+        }
+      ],
+      movements: [returnMovement]
+    });
 
     if (resolution === 'Pengembalian Dana') {
       addFinancialRecord({

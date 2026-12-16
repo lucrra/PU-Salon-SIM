@@ -11,6 +11,17 @@
 // Catatan: kredensial demo di bawah memang publik di frontend. Autentikasi ini
 // mencegah /api/state diakses tanpa token, BUKAN pengganti auth produksi.
 
+import {
+  RELATIONAL_DDL,
+  RELATIONAL_KEYS,
+  loadRelationalState,
+  prepareInsertMovement,
+  prepareUpsertAppointment,
+  prepareUpsertBatch,
+  prepareUpsertTransaction,
+  seedRelationalTables
+} from './d1Relational.js';
+
 const ALLOWED_KEYS = new Set([
   'staff',
   'services',
@@ -134,8 +145,50 @@ async function ensureSchema(db) {
         details TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )
-    `)
+    `),
+    ...RELATIONAL_DDL.map((sql) => db.prepare(sql))
   ]);
+}
+
+function buildStockDeductionStatements(db, stockDeductions = []) {
+  const statements = [];
+  for (const d of stockDeductions) {
+    if (!d?.productId || !(Number(d.qty) > 0)) continue;
+    statements.push(
+      db
+        .prepare(
+          `UPDATE products
+           SET current_stock = MAX(0, current_stock - ?), updated_at = datetime('now')
+           WHERE id = ?`
+        )
+        .bind(Number(d.qty), d.productId)
+    );
+    for (const b of d.batchDeductions || []) {
+      if (!b?.batchId || !(Number(b.qty) > 0)) continue;
+      statements.push(
+        db
+          .prepare(
+            `UPDATE batches
+             SET remaining_qty = MAX(0, remaining_qty - ?), updated_at = datetime('now')
+             WHERE id = ?`
+          )
+          .bind(Number(b.qty), b.batchId)
+      );
+    }
+    for (const w of d.warehouseDeductions || []) {
+      if (!w?.warehouseId || !(Number(w.qty) > 0)) continue;
+      statements.push(
+        db
+          .prepare(
+            `UPDATE warehouse_stock
+             SET qty = MAX(0, qty - ?), updated_at = datetime('now')
+             WHERE warehouse_id = ? AND product_id = ?`
+          )
+          .bind(Number(w.qty), w.warehouseId, d.productId)
+      );
+    }
+  }
+  return statements;
 }
 
 const isManager = (session) => session?.role === 'owner' || session?.role === 'admin';
@@ -218,20 +271,28 @@ export default {
         return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
       }
 
-      // Get all application state
+      // Get all application state (gabungan app_state + 6 tabel relasional D1)
       if (url.pathname === '/api/state' && request.method === 'GET') {
         await ensureSchema(env.DB);
         const { results } = await env.DB.prepare('SELECT key, value, updated_at FROM app_state').all();
         const state = {};
+        const legacyRelational = {};
         for (const row of results || []) {
           if (!ALLOWED_KEYS.has(row.key)) continue;
+          let parsed;
           try {
-            state[row.key] = JSON.parse(row.value);
+            parsed = JSON.parse(row.value);
           } catch {
-            state[row.key] = row.value;
+            parsed = row.value;
+          }
+          if (RELATIONAL_KEYS.has(row.key)) {
+            legacyRelational[row.key] = parsed;
+          } else {
+            state[row.key] = parsed;
           }
         }
-        return jsonResponse({ ok: true, state });
+        const relationalState = await loadRelationalState(env.DB, legacyRelational);
+        return jsonResponse({ ok: true, state: { ...state, ...relationalState } });
       }
 
       // Bulk save / seed state — khusus Owner/Admin.
@@ -242,18 +303,28 @@ export default {
         await ensureSchema(env.DB);
         const body = await request.json().catch(() => ({}));
         const entries = filterEntries(body?.entries);
-        const statements = entries.map(([key, value]) =>
-          env.DB.prepare(
-            `INSERT INTO app_state (key, value, updated_at)
-             VALUES (?, ?, datetime('now'))
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-          ).bind(key, JSON.stringify(value))
-        );
+        const statements = [];
+        const relationalEntries = {};
+
+        for (const [key, value] of entries) {
+          if (RELATIONAL_KEYS.has(key)) {
+            relationalEntries[key] = value;
+          } else {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO app_state (key, value, updated_at)
+                 VALUES (?, ?, datetime('now'))
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+              ).bind(key, JSON.stringify(value))
+            );
+          }
+        }
 
         if (statements.length > 0) {
           await env.DB.batch(statements);
         }
-        return jsonResponse({ ok: true, updated: statements.length });
+        await seedRelationalTables(env.DB, relationalEntries, { clearFirst: false });
+        return jsonResponse({ ok: true, updated: entries.length });
       }
 
       // Reset state — khusus Owner/Admin.
@@ -265,14 +336,19 @@ export default {
         const body = await request.json().catch(() => ({}));
         const entries = filterEntries(body?.entries);
         const statements = [env.DB.prepare('DELETE FROM app_state')];
+        const relationalEntries = {};
 
         entries.forEach(([key, value]) => {
-          statements.push(
-            env.DB.prepare(
-              `INSERT INTO app_state (key, value, updated_at)
-               VALUES (?, ?, datetime('now'))`
-            ).bind(key, JSON.stringify(value))
-          );
+          if (RELATIONAL_KEYS.has(key)) {
+            relationalEntries[key] = value;
+          } else {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO app_state (key, value, updated_at)
+                 VALUES (?, ?, datetime('now'))`
+              ).bind(key, JSON.stringify(value))
+            );
+          }
         });
 
         statements.push(
@@ -282,16 +358,200 @@ export default {
         );
 
         await env.DB.batch(statements);
+        await seedRelationalTables(env.DB, relationalEntries, { clearFirst: true });
         return jsonResponse({ ok: true });
       }
 
-      // Update single state key
+      // Atomic POS Checkout: insert transaction + decrement products/batches/warehouse_stock + insert movements + complete appointment
+      if (url.pathname === '/api/pos/checkout' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        const body = await request.json().catch(() => ({}));
+        const tx = body?.transaction;
+        if (!tx?.id) {
+          return jsonResponse({ ok: false, error: 'Data transaksi tidak valid.' }, 400);
+        }
+
+        const statements = [
+          prepareUpsertTransaction(env.DB, tx),
+          ...buildStockDeductionStatements(env.DB, body?.stockDeductions || []),
+          ...(body?.movements || []).map((m) => prepareInsertMovement(env.DB, m))
+        ];
+
+        if (body?.appointmentId) {
+          statements.push(
+            env.DB
+              .prepare(
+                `UPDATE appointments SET status = 'completed', updated_at = datetime('now') WHERE id = ?`
+              )
+              .bind(body.appointmentId)
+          );
+        }
+
+        await env.DB.batch(statements);
+        return jsonResponse({ ok: true, id: tx.id });
+      }
+
+      // Atomic Appointment Create / Upsert
+      if (url.pathname === '/api/appointments' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        const body = await request.json().catch(() => ({}));
+        const apt = body?.appointment;
+        if (!apt?.id) {
+          return jsonResponse({ ok: false, error: 'Data appointment tidak valid.' }, 400);
+        }
+        await prepareUpsertAppointment(env.DB, apt).run();
+        return jsonResponse({ ok: true, id: apt.id });
+      }
+
+      // Atomic Appointment Status Update
+      if (url.pathname.startsWith('/api/appointments/') && request.method === 'PATCH') {
+        await ensureSchema(env.DB);
+        const id = decodeURIComponent(url.pathname.slice('/api/appointments/'.length));
+        const body = await request.json().catch(() => ({}));
+        if (!id || !body?.status) {
+          return jsonResponse({ ok: false, error: 'ID dan status appointment wajib diisi.' }, 400);
+        }
+        await env.DB
+          .prepare(`UPDATE appointments SET status = ?, updated_at = datetime('now') WHERE id = ?`)
+          .bind(body.status, id)
+          .run();
+        return jsonResponse({ ok: true, id, status: body.status });
+      }
+
+      // Atomic Stock Deduction (FIFO / Retur / Manual)
+      if (url.pathname === '/api/stock/deduct' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        const body = await request.json().catch(() => ({}));
+        const statements = [
+          ...buildStockDeductionStatements(env.DB, body?.stockDeductions || []),
+          ...(body?.movements || []).map((m) => prepareInsertMovement(env.DB, m))
+        ];
+        if (statements.length > 0) {
+          await env.DB.batch(statements);
+        }
+        return jsonResponse({ ok: true });
+      }
+
+      // Atomic Warehouse Stock Transfer
+      if (url.pathname === '/api/stock/transfer' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        const body = await request.json().catch(() => ({}));
+        const { fromWarehouseId, toWarehouseId, productId, qty, movementOut, movementIn } = body || {};
+        const qtyNum = Number(qty) || 0;
+        if (!fromWarehouseId || !toWarehouseId || !productId || qtyNum <= 0) {
+          return jsonResponse({ ok: false, error: 'Parameter transfer stok tidak valid.' }, 400);
+        }
+        const statements = [
+          env.DB
+            .prepare(
+              `UPDATE warehouse_stock
+               SET qty = MAX(0, qty - ?), updated_at = datetime('now')
+               WHERE warehouse_id = ? AND product_id = ?`
+            )
+            .bind(qtyNum, fromWarehouseId, productId),
+          env.DB
+            .prepare(
+              `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
+               VALUES (?, ?, ?, ?, datetime('now'))
+               ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
+                 qty = warehouse_stock.qty + excluded.qty,
+                 updated_at = datetime('now')`
+            )
+            .bind(`wst-${toWarehouseId}-${productId}`, toWarehouseId, productId, qtyNum)
+        ];
+        if (movementOut) statements.push(prepareInsertMovement(env.DB, movementOut));
+        if (movementIn) statements.push(prepareInsertMovement(env.DB, movementIn));
+        await env.DB.batch(statements);
+        return jsonResponse({ ok: true });
+      }
+
+      // Atomic Stock Adjustment (Stock Opname)
+      if (url.pathname === '/api/stock/adjust' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        const body = await request.json().catch(() => ({}));
+        const { warehouseId, productId, physicalQty, difference, movement } = body || {};
+        if (!warehouseId || !productId) {
+          return jsonResponse({ ok: false, error: 'Parameter stock opname tidak valid.' }, 400);
+        }
+        const statements = [
+          env.DB
+            .prepare(
+              `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
+               VALUES (?, ?, ?, ?, datetime('now'))
+               ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
+                 qty = excluded.qty,
+                 updated_at = datetime('now')`
+            )
+            .bind(`wst-${warehouseId}-${productId}`, warehouseId, productId, Math.max(0, Number(physicalQty) || 0)),
+          env.DB
+            .prepare(
+              `UPDATE products
+               SET current_stock = MAX(0, current_stock + ?), updated_at = datetime('now')
+               WHERE id = ?`
+            )
+            .bind(Number(difference) || 0, productId)
+        ];
+        if (movement) statements.push(prepareInsertMovement(env.DB, movement));
+        await env.DB.batch(statements);
+        return jsonResponse({ ok: true });
+      }
+
+      // Atomic Stock Receive (Purchase Order Received)
+      if (url.pathname === '/api/stock/receive' && request.method === 'POST') {
+        await ensureSchema(env.DB);
+        const body = await request.json().catch(() => ({}));
+        const { warehouseId, items = [], batches = [], movements = [] } = body || {};
+        const statements = [];
+        for (const item of items) {
+          const qty = Number(item.qty) || 0;
+          if (!item.productId || qty <= 0) continue;
+          statements.push(
+            env.DB
+              .prepare(
+                `UPDATE products
+                 SET current_stock = current_stock + ?, updated_at = datetime('now')
+                 WHERE id = ?`
+              )
+              .bind(qty, item.productId)
+          );
+          if (warehouseId) {
+            statements.push(
+              env.DB
+                .prepare(
+                  `INSERT INTO warehouse_stock (id, warehouse_id, product_id, qty, updated_at)
+                   VALUES (?, ?, ?, ?, datetime('now'))
+                   ON CONFLICT(warehouse_id, product_id) DO UPDATE SET
+                     qty = warehouse_stock.qty + excluded.qty,
+                     updated_at = datetime('now')`
+                )
+                .bind(`wst-${warehouseId}-${item.productId}`, warehouseId, item.productId, qty)
+            );
+          }
+        }
+        for (const b of batches) {
+          statements.push(prepareUpsertBatch(env.DB, b));
+        }
+        for (const m of movements) {
+          statements.push(prepareInsertMovement(env.DB, m));
+        }
+        if (statements.length > 0) {
+          await env.DB.batch(statements);
+        }
+        return jsonResponse({ ok: true });
+      }
+
+      // Update single state key (non-relational keys)
       if (url.pathname.startsWith('/api/state/') && request.method === 'PUT') {
         const key = decodeURIComponent(url.pathname.slice('/api/state/'.length));
         if (!ALLOWED_KEYS.has(key)) {
           return jsonResponse({ ok: false, error: `Invalid state key: ${key}` }, 400);
         }
         const body = await request.json().catch(() => ({}));
+        if (RELATIONAL_KEYS.has(key)) {
+          await ensureSchema(env.DB);
+          await seedRelationalTables(env.DB, { [key]: body?.value || [] }, { clearFirst: false });
+          return jsonResponse({ ok: true, key, relational: true });
+        }
         await env.DB.prepare(
           `INSERT INTO app_state (key, value, updated_at)
            VALUES (?, ?, datetime('now'))

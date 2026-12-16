@@ -98,56 +98,57 @@ export const executePosCheckout = ({
   let nextProducts = state.products || [];
   let nextWarehouseStock = state.warehouseStock || [];
   const allNewMovements = [];
+  const stockDeductions = [];
   const services = state.services || [];
+
+  const applyAndTrack = (productId, qtyToDeduct, reference, notesText) => {
+    const res = applyFifoStockDeduction({
+      batches: nextBatches,
+      products: nextProducts,
+      warehouseStock: nextWarehouseStock,
+      productId,
+      qtyToDeduct,
+      reference,
+      nowIso,
+      meta: {
+        channel: 'pos',
+        invoiceNo: finalInvoiceNo,
+        customerName: newTransaction.customerName,
+        staffName,
+        sourceId: newTransaction.id,
+        notes: notesText
+      }
+    });
+    nextBatches = res.nextBatches;
+    nextProducts = res.nextProducts;
+    nextWarehouseStock = res.nextWarehouseStock;
+    allNewMovements.push(...res.movementRows);
+    stockDeductions.push({
+      productId,
+      qty: qtyToDeduct,
+      batchDeductions: res.deductedBatches.map((b) => ({ batchId: b.batchId, qty: b.qty })),
+      warehouseDeductions: res.allocations
+    });
+  };
 
   for (const item of items) {
     if (item.type === 'product') {
-      const res = applyFifoStockDeduction({
-        batches: nextBatches,
-        products: nextProducts,
-        warehouseStock: nextWarehouseStock,
-        productId: item.id,
-        qtyToDeduct: item.qty,
-        reference: finalInvoiceNo,
-        nowIso,
-        meta: {
-          channel: 'pos',
-          invoiceNo: finalInvoiceNo,
-          customerName: newTransaction.customerName,
-          staffName,
-          sourceId: newTransaction.id,
-          notes: `Penjualan POS ${finalInvoiceNo} • ${newTransaction.customerName}`
-        }
-      });
-      nextBatches = res.nextBatches;
-      nextProducts = res.nextProducts;
-      nextWarehouseStock = res.nextWarehouseStock;
-      allNewMovements.push(...res.movementRows);
+      applyAndTrack(
+        item.id,
+        item.qty,
+        finalInvoiceNo,
+        `Penjualan POS ${finalInvoiceNo} • ${newTransaction.customerName}`
+      );
     } else if (item.type === 'service') {
       const service = services.find((s) => s.id === item.id);
       if (service && Array.isArray(service.materials)) {
         for (const mat of service.materials) {
-          const res = applyFifoStockDeduction({
-            batches: nextBatches,
-            products: nextProducts,
-            warehouseStock: nextWarehouseStock,
-            productId: mat.productId,
-            qtyToDeduct: mat.qty * item.qty,
-            reference: `${finalInvoiceNo} (${service.name})`,
-            nowIso,
-            meta: {
-              channel: 'pos',
-              invoiceNo: finalInvoiceNo,
-              customerName: newTransaction.customerName,
-              staffName,
-              sourceId: newTransaction.id,
-              notes: `Pemakaian bahan ${service.name} • ${finalInvoiceNo}`
-            }
-          });
-          nextBatches = res.nextBatches;
-          nextProducts = res.nextProducts;
-          nextWarehouseStock = res.nextWarehouseStock;
-          allNewMovements.push(...res.movementRows);
+          applyAndTrack(
+            mat.productId,
+            mat.qty * item.qty,
+            `${finalInvoiceNo} (${service.name})`,
+            `Pemakaian bahan ${service.name} • ${finalInvoiceNo}`
+          );
         }
       }
     }
@@ -195,6 +196,8 @@ export const executePosCheckout = ({
     nextProducts,
     nextWarehouseStock,
     nextMovements: [...allNewMovements, ...(state.movements || [])],
+    newMovements: allNewMovements,
+    stockDeductions,
     nextCustomers,
     nextAppointments,
     nextTransactions: [newTransaction, ...(state.transactions || [])],
