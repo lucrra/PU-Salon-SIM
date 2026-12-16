@@ -10,55 +10,42 @@ import {
   ShieldCheck,
   Star,
   MapPin,
-  Clock
+  Clock,
+  ShieldAlert
 } from 'lucide-react';
 import { LOGIN_IMAGE } from '../../data/priceList';
-import { isPublicDemoLogin, PUBLIC_DEMO_CREDENTIALS } from '../../utils/authSecurity';
 
 export const AuthModule = () => {
-  const { login, enterDemoMode, salonProfile } = useApp();
+  const { login, loginAs, demoAccounts, salonProfile, securityConfig } = useApp();
+  const isStrict = Boolean(securityConfig?.strictAuthMode);
   const salonAddress = salonProfile?.address || 'Jl. Maera Sari No.11, Banjarsari, Kec. Tembalang, Kota Semarang, Jawa Tengah 50275';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [authStatus, setAuthStatus] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [demoCredentialsSelected, setDemoCredentialsSelected] = useState(false);
-
-  const fillDemoCredentials = () => {
-    if (demoCredentialsSelected) return;
-    setEmail(PUBLIC_DEMO_CREDENTIALS.email);
-    setPassword(PUBLIC_DEMO_CREDENTIALS.password);
-    setDemoCredentialsSelected(true);
-  };
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/auth/status', { cache: 'no-store' })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.error || 'Status autentikasi tidak tersedia.');
-        if (active) setAuthStatus(data);
-      })
-      .catch(() => {
-        if (active) setAuthStatus({ unavailable: true });
-      });
-    return () => { active = false; };
-  }, []);
+    const updateTimer = () => {
+      const lockedUntil = securityConfig?.loginAttempts?.lockedUntil || 0;
+      const diff = Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000));
+      setLockSeconds(diff);
+    };
+    updateTimer();
+    const id = setInterval(updateTimer, 1000);
+    return () => clearInterval(id);
+  }, [securityConfig?.loginAttempts?.lockedUntil]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const isDemoLogin = isPublicDemoLogin(email, password);
-      const res = isDemoLogin
-        ? await enterDemoMode()
-        : await login({ email, password });
+      const res = await login({ email, password });
       if (!res.success) setError(res.message);
     } catch {
-      setError('Terjadi kesalahan saat menghubungi server. Silakan coba lagi.');
+      setError('Terjadi kesalahan saat masuk. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -145,11 +132,11 @@ export const AuthModule = () => {
             <div className="pointer-events-none absolute -top-16 -right-16 w-44 h-44 rounded-full bg-gradient-to-br from-pink-100 to-champagne-100 opacity-80 blur-2xl" />
             <div className="relative mb-7">
               <span className="chip bg-gradient-to-r from-champagne-100 to-pink-100 text-champagne-700 border border-champagne-200 mb-2.5">
-                <Sparkles className="w-3.5 h-3.5" /> Portal Internal
+                <Sparkles className="w-3.5 h-3.5" /> Akses Demo
               </span>
               <h2 className="font-display text-2xl font-bold text-charcoal-900">Masuk ke Sistem</h2>
               <p className="text-xs text-charcoal-500 mt-1.5">
-                Gunakan akun terdaftar atau akun demo untuk menjelajahi seluruh modul.
+                Pilih <span className="font-semibold text-charcoal-700">akun demo</span> di bawah untuk mencoba sistem, atau masuk dengan akun salon Anda.
               </p>
             </div>
 
@@ -162,7 +149,6 @@ export const AuthModule = () => {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    onFocus={fillDemoCredentials}
                     placeholder="nama@pusalon.co.id"
                     className="w-full pl-10 pr-4 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition"
                     required
@@ -178,9 +164,7 @@ export const AuthModule = () => {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    onFocus={fillDemoCredentials}
-                    placeholder="Password"
-                    autoComplete="current-password"
+                    placeholder="••••••••"
                     className="w-full pl-10 pr-11 py-3 rounded-2xl bg-ivory-50 border border-ivory-300 text-sm text-charcoal-800 placeholder:text-charcoal-300 focus:outline-none focus:ring-4 focus:ring-champagne-200/60 focus:border-champagne-300 transition"
                     required
                   />
@@ -201,36 +185,87 @@ export const AuthModule = () => {
                 </div>
               )}
 
+              {lockSeconds > 0 && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11px] font-bold text-amber-800 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Login dikunci sementara ({lockSeconds} detik) untuk mencegah akses ilegal.</span>
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={loading || (!isPublicDemoLogin(email, password) && (
-                  !authStatus || authStatus.unavailable || !authStatus.authConfigured
-                ))}
+                disabled={loading || lockSeconds > 0}
                 className="btn-brand w-full py-3 text-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {loading
-                  ? 'Memverifikasi…'
-                  : isPublicDemoLogin(email, password)
-                    ? 'Masuk ke Demo'
-                    : 'Masuk ke Dashboard'}
-                {!loading && <ArrowRight className="w-4 h-4" />}
+                {lockSeconds > 0 ? `Terkunci (${lockSeconds}s)` : loading ? 'Memverifikasi…' : 'Masuk ke Dashboard'}
+                {!loading && lockSeconds === 0 && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
 
-            <p className="mt-4 text-center text-[10px] text-charcoal-400">
-              Akun demo publik · klik kolom email atau password untuk mengisi otomatis
-            </p>
-
-            {authStatus?.unavailable && (
-              <p className="mt-4 text-xs text-rose-700">Layanan autentikasi server tidak tersedia.</p>
-            )}
-            {authStatus && !authStatus.authConfigured && !isPublicDemoLogin(email, password) && (
-              <p className="mt-4 text-xs text-rose-700">AUTH_SECRET belum dikonfigurasi pada Worker.</p>
+            {isStrict ? (
+              <div className="mt-6 p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="text-[11px] text-emerald-900 leading-relaxed">
+                  <div className="font-bold">Mode Keamanan Ketat Aktif</div>
+                  <p className="text-[10px] text-emerald-700 mt-0.5">
+                    Login cepat demo dinonaktifkan oleh Owner. Masukkan email dan password akun Anda untuk masuk.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-7">
+                <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-charcoal-400">
+                  <span className="h-px flex-1 bg-ivory-300" />
+                  Coba akun demo
+                  <span className="h-px flex-1 bg-ivory-300" />
+                </div>
+                <div className="grid grid-cols-3 gap-2 mt-3">
+                  {[...demoAccounts].sort((a, b) => {
+                    const order = { staff: 0, admin: 1, owner: 2 };
+                    return (order[a.role] ?? 9) - (order[b.role] ?? 9);
+                  }).map(acc => {
+                    const hasCustomPass = Boolean(securityConfig?.accountSecrets?.[acc.role]);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        disabled={lockSeconds > 0}
+                        onClick={async () => {
+                          setError('');
+                          if (hasCustomPass) {
+                            setEmail(acc.email);
+                            setPassword('');
+                            setError(`Akun ${acc.role.toUpperCase()} menggunakan password khusus. Silakan ketik password Anda.`);
+                            return;
+                          }
+                          setLoading(true);
+                          try {
+                            const res = await loginAs(acc.role);
+                            if (res && !res.success) setError(res.message);
+                          } finally {
+                            setLoading(false);
+                          }
+                        }}
+                        className="rounded-2xl border border-ivory-300 bg-white/70 hover:border-champagne-300 hover:bg-champagne-50/60 px-3 py-2.5 text-left transition group disabled:opacity-50"
+                      >
+                        <div className="text-[11px] font-bold text-charcoal-800 group-hover:text-champagne-700 flex items-center justify-between gap-1">
+                          <span>{acc.role === 'owner' ? 'Owner' : acc.role === 'admin' ? 'Admin' : 'Staf'}</span>
+                          {hasCustomPass && <Lock className="w-3 h-3 text-emerald-600" />}
+                        </div>
+                        <div className="text-[10px] text-charcoal-400 truncate">{acc.email.split('@')[0]}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-charcoal-400 mt-3 leading-relaxed">
+                  Klik salah satu akun demo (password bawaan: <span className="font-semibold text-charcoal-600">demo123</span>) untuk langsung melihat tampilan sesuai peran. Tidak ada akun yang otomatis masuk.
+                </p>
+              </div>
             )}
           </div>
 
           <p className="text-center text-[10px] text-charcoal-400 mt-5">
-            PU Salon & Barbershop ERP · © {new Date().getFullYear()}
+            PU Salon & Barbershop ERP · © {new Date().getFullYear()} · Data simulasi tersimpan lokal di perangkat Anda
           </p>
         </div>
       </div>
